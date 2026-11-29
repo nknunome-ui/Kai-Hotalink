@@ -50,6 +50,34 @@ export const DEMENTIA_LABELS: Record<DementiaLevel, string> = {
   4: "専門医療が必要（M 程度）",
 };
 
+/** 認知・行動面の症状（BPSD・行動上の課題）。points は判定の「認知・行動」の点数 */
+export const BEHAVIORS = [
+  { id: "wandering", label: "徘徊", points: 2, hint: "徘徊、離設、帰宅願望で外に出ようとする" },
+  { id: "aggression", label: "暴言・暴力", points: 3, hint: "暴言、暴力、介護者への攻撃" },
+  { id: "careRefusal", label: "介護拒否", points: 1, hint: "入浴・服薬・食事などの介護を拒む" },
+  { id: "nightDisturbance", label: "昼夜逆転・夜間の不穏", points: 1, hint: "昼夜逆転、夜間の不穏・大声" },
+  { id: "delusion", label: "被害妄想・物盗られ妄想", points: 2, hint: "被害妄想、物盗られ妄想、幻覚" },
+  { id: "dangerousBehavior", label: "異食・自傷・危険行為", points: 3, hint: "異食、自傷、火の不始末などの危険な行為" },
+  { id: "frequentCalls", label: "ナースコールが頻回", points: 1, hint: "ナースコールや職員を呼ぶ回数がとても多い" },
+  { id: "attentionDemand", label: "見守り・付き添いの要求が強い", points: 1, hint: "常にそばにいてほしい、付き添いを強く求める" },
+  { id: "sexualHarassment", label: "セクハラ（性的な言動）", points: 2, hint: "職員や他の入居者への性的な発言・接触" },
+  { id: "interference", label: "他の入居者への干渉・トラブル", points: 2, hint: "他の入居者の部屋に入る、口論や物の取り合い" },
+] as const;
+export type BehaviorId = (typeof BEHAVIORS)[number]["id"];
+export const BEHAVIOR_IDS: BehaviorId[] = BEHAVIORS.map((b) => b.id);
+
+/** 急変・事故のリスク。当てはまれば、急変時の対応をご家族と事前に決めておく */
+export const ACUTE_RISK_ITEMS = [
+  { id: "aspiration", label: "誤嚥・むせ込みがある（誤嚥性肺炎の経験を含む）", category: "medical", hint: "誤嚥、むせ込み、誤嚥性肺炎" },
+  { id: "recurrentFever", label: "発熱を繰り返す", category: "medical", hint: "発熱を繰り返す、尿路感染症をくり返す" },
+  { id: "recentHospitalization", label: "直近6か月以内に入院・急変があった", category: "medical", hint: "直近6か月以内の入院・救急搬送・急変" },
+  { id: "unstableCondition", label: "持病が不安定（心不全・発作・血圧の変動など）", category: "medical", hint: "心不全の増悪、てんかん発作、血圧や血糖の大きな変動" },
+  { id: "fractureHistory", label: "骨折の経験がある・骨粗しょう症", category: "physical", hint: "骨折の既往、骨粗しょう症" },
+  { id: "anticoagulant", label: "血液をサラサラにする薬を飲んでいる", category: "physical", hint: "抗凝固薬・抗血小板薬（ワーファリンなど）。転んだときに出血しやすい" },
+] as const;
+export type AcuteRiskId = (typeof ACUTE_RISK_ITEMS)[number]["id"];
+export const ACUTE_RISK_IDS: AcuteRiskId[] = ACUTE_RISK_ITEMS.map((r) => r.id);
+
 /** 入居者の状態。AI が資料から抽出し、施設が確認・修正する。 */
 export interface ResidentProfile {
   age: number | null;
@@ -59,16 +87,15 @@ export interface ResidentProfile {
     mobility: Mobility;
     fallsLastYear: number; // 直近1年の転倒回数
   };
-  cognition: {
-    dementiaLevel: DementiaLevel;
-    wandering: boolean; // 徘徊
-    aggression: boolean; // 暴言・暴力
-    careRefusal: boolean; // 介護拒否
-    nightDisturbance: boolean; // 昼夜逆転・夜間の不穏
-  };
+  /** 認知症の程度と、認知・行動面の症状（BEHAVIORS） */
+  cognition: { dementiaLevel: DementiaLevel } & Record<BehaviorId, boolean>;
+  /** 急変・事故のリスク（ACUTE_RISK_ITEMS） */
+  risk: Record<AcuteRiskId, boolean>;
   /** 資料から読み取った補足（病名・服薬など、判定には使わず表示用） */
   summary: string;
 }
+
+const falses = <K extends string>(ids: K[]) => Object.fromEntries(ids.map((id) => [id, false])) as Record<K, boolean>;
 
 export function emptyProfile(): ResidentProfile {
   return {
@@ -76,13 +103,8 @@ export function emptyProfile(): ResidentProfile {
     careLevel: 0,
     medical: emptyNeeds(),
     physical: { mobility: "independent", fallsLastYear: 0 },
-    cognition: {
-      dementiaLevel: 0,
-      wandering: false,
-      aggression: false,
-      careRefusal: false,
-      nightDisturbance: false,
-    },
+    cognition: { dementiaLevel: 0, ...falses(BEHAVIOR_IDS) },
+    risk: falses(ACUTE_RISK_IDS),
     summary: "",
   };
 }
@@ -206,10 +228,8 @@ export const PROFILE_FIELDS: ProfileField[] = [
   "mobility",
   "fallsLastYear",
   "dementiaLevel",
-  "wandering",
-  "aggression",
-  "careRefusal",
-  "nightDisturbance",
+  ...BEHAVIOR_IDS,
+  ...ACUTE_RISK_IDS,
 ];
 export type ProfileField =
   | "age"
@@ -218,10 +238,8 @@ export type ProfileField =
   | "mobility"
   | "fallsLastYear"
   | "dementiaLevel"
-  | "wandering"
-  | "aggression"
-  | "careRefusal"
-  | "nightDisturbance";
+  | BehaviorId
+  | AcuteRiskId;
 
 /** AI が項目の値を決めた根拠（資料からの抜き書き） */
 export interface Evidence {

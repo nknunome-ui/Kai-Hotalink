@@ -3,7 +3,19 @@ import Anthropic from "@anthropic-ai/sdk";
 import { normalizeEvidence, normalizeProfile } from "@/lib/domain/profile";
 import { HttpError } from "./http";
 import { MEDICAL_CARE, MEDICAL_IDS, medicalItem, type MedicalCareId } from "@/lib/domain/medical";
-import { PROFILE_FIELDS, emptyProfile, type Evidence, type ProfileField, type ResidentProfile } from "@/lib/domain/types";
+import {
+  ACUTE_RISK_IDS,
+  ACUTE_RISK_ITEMS,
+  BEHAVIOR_IDS,
+  BEHAVIORS,
+  PROFILE_FIELDS,
+  emptyProfile,
+  type AcuteRiskId,
+  type BehaviorId,
+  type Evidence,
+  type ProfileField,
+  type ResidentProfile,
+} from "@/lib/domain/types";
 
 // Claude は「資料を読んで項目を拾う」「自由記述を要約する」だけを担当する。
 // 点数付けと判定は lib/domain/judge.ts のルールで行う。
@@ -37,7 +49,7 @@ export interface ExtractionResult {
 const PROFILE_SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["age", "careLevel", "medical", "physical", "cognition", "summary", "uncertain", "evidence"],
+  required: ["age", "careLevel", "medical", "physical", "cognition", "risk", "summary", "uncertain", "evidence"],
   properties: {
     age: { anyOf: [{ type: "integer" }, { type: "null" }], description: "年齢。不明なら null" },
     careLevel: {
@@ -74,18 +86,24 @@ const PROFILE_SCHEMA = {
     cognition: {
       type: "object",
       additionalProperties: false,
-      required: ["dementiaLevel", "wandering", "aggression", "careRefusal", "nightDisturbance"],
+      required: ["dementiaLevel", ...BEHAVIOR_IDS],
       properties: {
         dementiaLevel: {
           type: "integer",
           enum: [0, 1, 2, 3, 4],
           description: "認知症高齢者の日常生活自立度から: 0=なし/自立, 1=I〜IIa, 2=IIb〜IIIa, 3=IIIb〜IV, 4=M",
         },
-        wandering: { type: "boolean", description: "徘徊" },
-        aggression: { type: "boolean", description: "暴言・暴力" },
-        careRefusal: { type: "boolean", description: "介護拒否" },
-        nightDisturbance: { type: "boolean", description: "昼夜逆転・夜間の不穏" },
+        ...Object.fromEntries(BEHAVIORS.map((b) => [b.id, { type: "boolean", description: `${b.label}（${b.hint}）。記載がなければ false` }])),
       },
+    },
+    risk: {
+      type: "object",
+      additionalProperties: false,
+      required: [...ACUTE_RISK_IDS],
+      description: "急変・事故のリスク",
+      properties: Object.fromEntries(
+        ACUTE_RISK_ITEMS.map((r) => [r.id, { type: "boolean", description: `${r.label}（${r.hint}）。記載がなければ false` }]),
+      ),
     },
     summary: {
       type: "string",
@@ -289,19 +307,35 @@ function mockExtract(notes: string): ExtractionResult {
   const falls = notes.match(/転倒[^0-9０-９]{0,6}([0-9０-９]+)\s*回/);
   if (falls) p.physical.fallsLastYear = Number(falls[1].replace(/[０-９]/g, (d) => String("０１２３４５６７８９".indexOf(d))));
   if (has("認知症")) p.cognition.dementiaLevel = has("重度") ? 3 : has("中等度") ? 2 : 1;
-  p.cognition.wandering = has("徘徊");
-  p.cognition.aggression = has("暴言", "暴力");
-  p.cognition.careRefusal = has("拒否");
-  p.cognition.nightDisturbance = has("昼夜逆転", "不穏");
+  const BEHAVIOR_WORDS: [BehaviorId, string[]][] = [
+    ["wandering", ["徘徊"]],
+    ["aggression", ["暴言", "暴力"]],
+    ["careRefusal", ["拒否"]],
+    ["nightDisturbance", ["昼夜逆転", "不穏"]],
+    ["delusion", ["妄想"]],
+    ["dangerousBehavior", ["異食", "自傷"]],
+    ["frequentCalls", ["ナースコール"]],
+    ["attentionDemand", ["付き添い"]],
+    ["sexualHarassment", ["セクハラ", "性的"]],
+    ["interference", ["干渉", "他の入居者", "他入居者"]],
+  ];
+  for (const [id, words] of BEHAVIOR_WORDS) p.cognition[id] = has(...words);
+  const RISK_WORDS: [AcuteRiskId, string[]][] = [
+    ["aspiration", ["誤嚥", "むせ"]],
+    ["recurrentFever", ["発熱"]],
+    ["recentHospitalization", ["入院", "救急搬送"]],
+    ["unstableCondition", ["心不全", "発作"]],
+    ["fractureHistory", ["骨折", "骨粗しょう症"]],
+    ["anticoagulant", ["抗凝固", "ワーファリン", "血液をサラサラ"]],
+  ];
+  for (const [id, words] of RISK_WORDS) p.risk[id] = has(...words);
   const KEYWORDS: [ProfileField, string[]][] = [
     ["careLevel", ["要介護", "要支援"]],
     ["mobility", ["寝たきり", "全介助", "一部介助", "見守り"]],
     ["fallsLastYear", ["転倒"]],
     ["dementiaLevel", ["認知症"]],
-    ["wandering", ["徘徊"]],
-    ["aggression", ["暴言", "暴力"]],
-    ["careRefusal", ["拒否"]],
-    ["nightDisturbance", ["昼夜逆転", "不穏"]],
+    ...BEHAVIOR_WORDS,
+    ...RISK_WORDS,
   ];
   for (const [field, words] of KEYWORDS) for (const w of words) cite(field, w);
   p.summary = "（AI 未設定のためダミーの読み取りです。スタッフの追記からキーワードで推定しました）";

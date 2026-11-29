@@ -7,6 +7,8 @@ import type { Interview } from "./interview";
 import { relationRisk } from "./relation";
 import { MEDICAL_CARE, neededItems } from "./medical";
 import {
+  ACUTE_RISK_ITEMS,
+  BEHAVIORS,
   CARE_LEVEL_LABELS,
   DEMENTIA_LABELS,
   hasNightNurse,
@@ -123,10 +125,22 @@ export function knockouts(p: ResidentProfile, acc: Acceptance): Reason[] {
   return out;
 }
 
+/** 当てはまる急変・事故のリスク（short は理由の文に入れる短い言葉） */
+export function acuteRisks(p: ResidentProfile) {
+  return ACUTE_RISK_ITEMS.filter((r) => p.risk[r.id]).map((r) => ({ ...r, short: r.label.replace(/（.*）$/, "") }));
+}
+
 // ---------- 項目スコア ----------
 
 export function categoryScores(p: ResidentProfile, unclean = false): Record<Category, number> {
   let medical = 0;
+  let physicalRisk = 0;
+  // 急変・事故のリスクは1項目1点（医療・身体のどちらかに入れる）
+  for (const r of ACUTE_RISK_ITEMS) {
+    if (!p.risk[r.id]) continue;
+    if (r.category === "medical") medical += 1;
+    else physicalRisk += 1;
+  }
   for (const item of MEDICAL_CARE) {
     const need = p.medical[item.id];
     if (need !== "none") medical += item.points + (need === "night" ? 1 : 0);
@@ -136,16 +150,11 @@ export function categoryScores(p: ResidentProfile, unclean = false): Record<Cate
   const physical =
     MOBILITY_POINTS[p.physical.mobility] +
     (falls >= 2 ? 4 : falls === 1 ? 2 : 0) +
-    (p.careLevel >= 6 ? 1 : 0);
+    (p.careLevel >= 6 ? 1 : 0) +
+    physicalRisk;
 
   const c = p.cognition;
-  const cognition =
-    c.dementiaLevel * 2 +
-    (c.wandering ? 2 : 0) +
-    (c.aggression ? 3 : 0) +
-    (c.careRefusal ? 1 : 0) +
-    (c.nightDisturbance ? 1 : 0) +
-    (unclean ? 1 : 0);
+  const cognition = c.dementiaLevel * 2 + BEHAVIORS.reduce((sum, b) => sum + (c[b.id] ? b.points : 0), 0) + (unclean ? 1 : 0);
 
   return { medical: cap10(medical), physical: cap10(physical), cognition: cap10(cognition) };
 }
@@ -186,10 +195,7 @@ function scoreReasons(p: ResidentProfile, scores: Record<Category, number>, uncl
     const c = p.cognition;
     const items: string[] = [];
     if (c.dementiaLevel > 0) items.push(`認知症：${DEMENTIA_LABELS[c.dementiaLevel].split("（")[0]}`);
-    if (c.wandering) items.push("徘徊");
-    if (c.aggression) items.push("暴言・暴力");
-    if (c.careRefusal) items.push("介護拒否");
-    if (c.nightDisturbance) items.push("夜間の不穏");
+    for (const b of BEHAVIORS) if (c[b.id]) items.push(b.label);
     if (unclean) items.push("不潔行為");
     out.push({
       category: "cognition",
@@ -618,11 +624,13 @@ export function judge({ residentName, profile: raw, settings, answers, interview
     });
     if (grade === "A") grade = "B";
   }
-  if (interview?.acuteRisk === "high") {
+  const risks = acuteRisks(profile);
+  if (interview?.acuteRisk === "high" || risks.length > 0) {
+    const what = [...(interview?.acuteRisk === "high" ? ["面談で確認：頻繁な転倒・誤嚥・発熱"] : []), ...risks.map((r) => r.short)];
     reasons.push({
       category: "medical",
       impact: "condition",
-      text: "急変・事故のリスクが高い（面談で確認：頻繁な転倒・誤嚥・発熱）",
+      text: `急変・事故のリスクがある（${what.join("、")}）`,
       action: "急変時の連絡の順番と、救急搬送をどう判断するかを入居前にご家族と決めておく",
     });
     if (grade === "A") grade = "B";
@@ -641,7 +649,7 @@ export function judge({ residentName, profile: raw, settings, answers, interview
       documents.push(fallConsent(resident, facility));
     }
     const eolGap = allGaps.some((g) => ["q5_endOfLife", "f_endOfLife", "q6_emergency"].includes(g.questionId));
-    if (eolGap || answers?.q6_emergency) documents.push(emergencyPolicy(resident, facility, acc));
+    if (eolGap || answers?.q6_emergency || risks.length > 0 || interview?.acuteRisk === "high") documents.push(emergencyPolicy(resident, facility, acc));
     const clauses = specialClauses(resident, facility, allGaps, fall, scores.medical, acc);
     if (clauses) documents.push(clauses);
   }

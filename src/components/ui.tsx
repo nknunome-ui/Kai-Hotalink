@@ -113,7 +113,7 @@ export function Check({
           type="checkbox"
           checked={checked}
           onChange={(e) => onChange(e.target.checked)}
-          className="size-5 accent-brand-strong"
+          className="size-5 shrink-0 accent-brand-strong"
         />
         {label}
       </label>

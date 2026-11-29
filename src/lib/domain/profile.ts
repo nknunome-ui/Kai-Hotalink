@@ -1,10 +1,14 @@
 // 外部から来た入居者情報（画面の入力・AI の出力）を安全な形に整える。
 import {
+  ACUTE_RISK_IDS,
+  BEHAVIOR_IDS,
   CARE_LEVEL_LABELS,
   DEMENTIA_LABELS,
   MOBILITY_LABELS,
   PROFILE_FIELDS,
   emptyProfile,
+  type AcuteRiskId,
+  type BehaviorId,
   type CareLevel,
   type DementiaLevel,
   type Evidence,
@@ -29,6 +33,7 @@ export function normalizeProfile(input: unknown): ResidentProfile {
   const i = input as Record<string, unknown>;
   const ph = (i.physical ?? {}) as Record<string, unknown>;
   const c = (i.cognition ?? {}) as Record<string, unknown>;
+  const r = (i.risk ?? {}) as Record<string, unknown>;
 
   const age = i.age === null || i.age === undefined || i.age === "" ? null : intIn(i.age, 0, 130, 0);
 
@@ -42,11 +47,9 @@ export function normalizeProfile(input: unknown): ResidentProfile {
     },
     cognition: {
       dementiaLevel: intIn(c.dementiaLevel, 0, 4, 0) as DementiaLevel,
-      wandering: bool(c.wandering),
-      aggression: bool(c.aggression),
-      careRefusal: bool(c.careRefusal),
-      nightDisturbance: bool(c.nightDisturbance),
+      ...(Object.fromEntries(BEHAVIOR_IDS.map((id) => [id, bool(c[id])])) as Record<BehaviorId, boolean>),
     },
+    risk: Object.fromEntries(ACUTE_RISK_IDS.map((id) => [id, bool(r[id])])) as Record<AcuteRiskId, boolean>,
     summary: typeof i.summary === "string" ? i.summary.slice(0, 4000) : "",
   };
 }
@@ -101,12 +104,9 @@ export function fieldText(p: ResidentProfile, f: ProfileField): string {
       return `${p.physical.fallsLastYear}回`;
     case "dementiaLevel":
       return DEMENTIA_LABELS[p.cognition.dementiaLevel].replace(/（.*）/, "");
-    case "wandering":
-    case "aggression":
-    case "careRefusal":
-    case "nightDisturbance":
-      return YES_NO(p.cognition[f]);
     default:
-      return needText(f, p.medical[f]);
+      if ((BEHAVIOR_IDS as string[]).includes(f)) return YES_NO(p.cognition[f as BehaviorId]);
+      if ((ACUTE_RISK_IDS as string[]).includes(f)) return YES_NO(p.risk[f as AcuteRiskId]);
+      return needText(f as MedicalCareId, p.medical[f as MedicalCareId]);
   }
 }

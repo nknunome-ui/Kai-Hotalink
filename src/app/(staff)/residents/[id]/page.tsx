@@ -237,12 +237,13 @@ function DocumentsStep({
       {...stepProps("documents", progress)}
     >
       <p className="mb-4 text-[14px] text-ink-soft">
-        主治医意見書・ケアプラン・看護サマリーなどをアップロードし、資料にない情報を追記します。
+        主治医意見書・ケアプラン・看護サマリー・面談時の議事録などをアップロードし、資料にない情報を追記します。
       </p>
 
       <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-brand bg-brand-tint px-4 py-7 text-center transition-colors hover:bg-brand-soft">
         <span className="text-[15px] font-semibold text-brand-strong">{busy === "upload" ? "アップロード中…" : "ファイルを選ぶ"}</span>
-        <span className="text-[12px] text-mute">PDF・写真（JPEG/PNG/WebP）・テキスト、1件20MBまで</span>
+        <span className="mt-1 text-[13px] text-ink-soft">主治医意見書・ケアプラン・看護サマリー・面談時の議事録など</span>
+        <span className="text-[12px] text-mute">複数のファイルをまとめて選べます。PDF・写真（JPEG/PNG/WebP）・テキスト、1件20MBまで</span>
         <input
           type="file"
           multiple
@@ -277,7 +278,7 @@ function DocumentsStep({
         <Field label="面談メモ">
           <Textarea rows={3} value={notes.interviewNotes} onChange={(e) => setNotes({ ...notes, interviewNotes: e.target.value })} />
         </Field>
-        <Field label="前施設・ケアマネからの申し送り（トラブル情報など）" hint="施設内の共有用です。判定の点数には使いません。">
+        <Field label="前施設・ケアマネからの申し送り（トラブル情報など）">
           <Textarea rows={3} value={notes.priorFacilityNotes} onChange={(e) => setNotes({ ...notes, priorFacilityNotes: e.target.value })} />
         </Field>
       </div>
