@@ -190,3 +190,32 @@ describe("設定のチェック", () => {
     expect(validateSettings({ ...s, weights: { medical: 0, physical: 0, cognition: 0 } })).not.toBeNull();
   });
 });
+
+describe("認知・行動の症状と、急変・事故のリスク", () => {
+  it("新しい症状（妄想・異食・セクハラなど）も、認知・行動の点数と理由に入る", () => {
+    const p = profile((p) => {
+      p.cognition.delusion = true;
+      p.cognition.dangerousBehavior = true;
+      p.cognition.sexualHarassment = true;
+    });
+    expect(categoryScores(p).cognition).toBe(7);
+    const r = judge({ residentName: "", profile: p, settings: settings(), answers: null });
+    expect(r.reasons.find((x) => x.category === "cognition")?.text).toBe(
+      "認知・行動面の対応が必要（被害妄想・物盗られ妄想、異食・自傷・危険行為、セクハラ（性的な言動））",
+    );
+  });
+
+  it("急変・事故のリスクがあれば A にはせず、急変時の対応方針の文案を作る", () => {
+    const p = profile((p) => {
+      p.risk.aspiration = true;
+      p.risk.recentHospitalization = true;
+    });
+    const r = judge({ residentName: "山田", profile: p, settings: settings(), answers: null });
+    expect(r.grade).toBe("B");
+    expect(r.reasons).toContainEqual(
+      expect.objectContaining({ impact: "condition", text: "急変・事故のリスクがある（誤嚥・むせ込みがある、直近6か月以内に入院・急変があった）" }),
+    );
+    expect(r.documents.map((d) => d.kind)).toContain("emergency-policy");
+    expect(categoryScores(p).medical).toBe(2);
+  });
+});

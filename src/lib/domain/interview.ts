@@ -1,7 +1,7 @@
 // 家族面談・見学・相談のときに、スタッフが入力する記録（面談時入力フォームの A・B 項目）。
 // A はご家族の言動・態度、B はご本人の状態。点数付けは判定の段階で行う。
 import { neededItems } from "./medical";
-import type { ResidentProfile } from "./types";
+import { ACUTE_RISK_ITEMS, BEHAVIORS, type ResidentProfile } from "./types";
 
 /** A-1. 面談時の態度・言葉遣い（複数選択） */
 export const ATTITUDES = [
@@ -117,9 +117,13 @@ export function interviewChecklist(profile: ResidentProfile | null, uncertain: s
     if (profile.physical.fallsLastYear > 0) {
       out.push(`直近1年に${profile.physical.fallsLastYear}回の転倒がある。いつ・どんな場面で転んだか`);
     }
-    const c = profile.cognition;
-    if (c.wandering || c.aggression || c.careRefusal || c.nightDisturbance) {
-      out.push("認知症の症状（徘徊・暴言・拒否・夜間の不穏）が出やすい時間帯ときっかけ");
+    const behaviors = BEHAVIORS.filter((b) => profile.cognition[b.id]).map((b) => b.label);
+    if (behaviors.length > 0) {
+      out.push(`認知・行動面の症状（${behaviors.join("・")}）が出やすい時間帯ときっかけ、いまの対応方法`);
+    }
+    const risks = ACUTE_RISK_ITEMS.filter((r) => profile.risk[r.id]).map((r) => r.label.replace(/（.*）$/, ""));
+    if (risks.length > 0) {
+      out.push(`急変・事故のリスク（${risks.join("・")}）について、最近の様子と、急変時にどうしてほしいか`);
     }
   }
   for (const u of uncertain) out.push(u);

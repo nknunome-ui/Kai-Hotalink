@@ -50,7 +50,7 @@ describe("家族面談の記録", () => {
     });
     expect(after.grade).toBe("D");
     expect(after.reasons.map((r) => r.text)).toContain("暴言・暴力への対応が難しい");
-    expect(after.reasons.some((r) => r.text.includes("急変・事故のリスクが高い"))).toBe(true);
+    expect(after.reasons.some((r) => r.text.includes("急変・事故のリスクがある（面談で確認"))).toBe(true);
     expect(after.reasons.find((r) => r.category === "cognition" && r.impact !== "knockout")?.text).toContain("不潔行為");
   });
 

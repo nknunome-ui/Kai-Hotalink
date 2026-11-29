@@ -3,6 +3,8 @@ import type { ReactNode } from "react";
 import { fieldText } from "@/lib/domain/profile";
 import { MEDICAL_CARE, MEDICAL_GROUPS, neededItems } from "@/lib/domain/medical";
 import {
+  ACUTE_RISK_ITEMS,
+  BEHAVIORS,
   CARE_LEVEL_LABELS,
   DEMENTIA_LABELS,
   MOBILITY_LABELS,
@@ -145,21 +147,33 @@ export function ProfileForm({
             ))}
           </Select>
         </Field>
-        <div className="mt-2 grid grid-cols-1 gap-x-6 sm:grid-cols-2">
-          {(
-            [
-              ["wandering", "徘徊"],
-              ["aggression", "暴言・暴力"],
-              ["careRefusal", "介護拒否"],
-              ["nightDisturbance", "昼夜逆転・夜間の不穏"],
-            ] as const
-          ).map(([k, l]) => (
+        <p className="mt-4 mb-1 text-[13px] text-ink-soft">あてはまる症状・行動にチェックを入れます。</p>
+        <div className="grid grid-cols-1 gap-x-6 rounded-2xl bg-paper p-3 sm:grid-cols-2">
+          {BEHAVIORS.map((b) => (
             <Check
-              key={k}
-              label={l}
-              checked={value.cognition[k]}
-              onChange={(v) => set({ cognition: { ...value.cognition, [k]: v } })}
-              note={note(k)}
+              key={b.id}
+              label={b.label}
+              checked={value.cognition[b.id]}
+              onChange={(v) => set({ cognition: { ...value.cognition, [b.id]: v } })}
+              note={note(b.id)}
+            />
+          ))}
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend className="mb-1 text-[15px] font-bold">急変・事故のリスク</legend>
+        <p className="mb-3 text-[13px] text-ink-soft">
+          あてはまるものにチェックを入れます。1つでもあると、急変時の対応をご家族と事前に決めておくよう判定に出ます。
+        </p>
+        <div className="grid grid-cols-1 gap-x-6 rounded-2xl bg-paper p-3 sm:grid-cols-2">
+          {ACUTE_RISK_ITEMS.map((r) => (
+            <Check
+              key={r.id}
+              label={r.label}
+              checked={value.risk[r.id]}
+              onChange={(v) => set({ risk: { ...value.risk, [r.id]: v } })}
+              note={note(r.id)}
             />
           ))}
         </div>
