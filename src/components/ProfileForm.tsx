@@ -185,7 +185,7 @@ export function ProfileForm({
         </div>
       </fieldset>
 
-      <Field label="補足（病名・服薬・生活上の注意など）" hint="判定の点数には使いません。施設内の共有用です。">
+      <Field label="補足（病名・服薬・生活上の注意など）" hint="判定のときに AI が読み、関係づくりで気をつける点があれば根拠つきで出します。">
         <Textarea rows={4} value={value.summary} onChange={(e) => set({ summary: e.target.value })} />
       </Field>
     </div>

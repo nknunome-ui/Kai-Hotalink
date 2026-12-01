@@ -375,11 +375,7 @@ type InterviewDraft = ReturnType<typeof emptyInterview>;
 function InterviewStep({ resident, progress, onChange }: { resident: Resident; progress: Progress; onChange: () => void }) {
   const { api } = useAuth();
   const [draft, setDraft] = useState<InterviewDraft>(() => {
-    // はじめての記録では、状態の確認（2）でチェックした症状を B-2 に入れておく
-    if (!resident.interview) {
-      const bpsd = resident.profile ? BEHAVIORS.filter((b) => resident.profile!.cognition[b.id]).map((b) => b.id) : [];
-      return { ...emptyInterview(), bpsd };
-    }
+    if (!resident.interview) return emptyInterview();
     const { recordedAt: _a, recordedBy: _b, ...rest } = resident.interview;
     void _a;
     void _b;
@@ -387,7 +383,19 @@ function InterviewStep({ resident, progress, onChange }: { resident: Resident; p
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const set = (patch: Partial<InterviewDraft>) => setDraft({ ...draft, ...patch });
+  // B-2 は、はじめての記録で自分で触るまでは、状態の確認（2）の症状に合わせて表示する
+  // （AI の読み取りや保存で 2 が変わったときにも追いつくように、値として持たずに毎回求める）
+  const [bpsdTouched, setBpsdTouched] = useState(false);
+  const autoBpsd = !resident.interview && !bpsdTouched;
+  const bpsd: InterviewDraft["bpsd"] = autoBpsd
+    ? resident.profile
+      ? BEHAVIORS.filter((b) => resident.profile!.cognition[b.id]).map((b) => b.id)
+      : []
+    : draft.bpsd;
+  const set = (patch: Partial<InterviewDraft>) => {
+    if (patch.bpsd) setBpsdTouched(true);
+    setDraft({ ...draft, ...patch });
+  };
   const toggle = <T extends string>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
   const checklist = interviewChecklist(resident.profile, resident.extraction?.uncertain ?? []);
   const iv = resident.interview;
@@ -396,7 +404,7 @@ function InterviewStep({ resident, progress, onChange }: { resident: Resident; p
     setBusy(true);
     setError(null);
     try {
-      await api(`/api/residents/${resident.id}`, { method: "PATCH", body: JSON.stringify({ interview: draft }) });
+      await api(`/api/residents/${resident.id}`, { method: "PATCH", body: JSON.stringify({ interview: { ...draft, bpsd } }) });
       onChange();
     } catch (e) {
       setError(e instanceof Error ? e.message : "保存できませんでした");
@@ -465,7 +473,7 @@ function InterviewStep({ resident, progress, onChange }: { resident: Resident; p
         <Question label="B-2. BPSD（周辺症状）" note="当てはまるものをすべて。2 の「状態の確認」でチェックした症状は最初から入っています">
           <div className="grid gap-x-6 sm:grid-cols-2">
             {BPSD_ITEMS.map((o) => (
-              <Check key={o.value} label={o.label} checked={draft.bpsd.includes(o.value)} onChange={() => set({ bpsd: toggle(draft.bpsd, o.value) })} />
+              <Check key={o.value} label={o.label} checked={bpsd.includes(o.value)} onChange={() => set({ bpsd: toggle(bpsd, o.value) })} />
             ))}
           </div>
           <Note label="B-2 その他の症状" placeholder="その他（帰宅願望、収集癖、飲酒・喫煙への執着など）" value={draft.bpsdNote} onChange={(v) => set({ bpsdNote: v })} />
