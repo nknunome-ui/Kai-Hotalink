@@ -13,7 +13,6 @@ import {
   type MedicalCareId,
   type NurseStaffing,
 } from "@/lib/domain/medical";
-import { PRESETS } from "@/lib/domain/presets";
 import type { SettingsHistoryEntry, SettingsRecord } from "@/lib/domain/records";
 import {
   ADHOC_CONTACTS,
@@ -31,7 +30,6 @@ import {
   type FacilitySettings,
   type GapSensitivity,
   type Grade,
-  type PresetId,
   type Thresholds,
 } from "@/lib/domain/types";
 
@@ -514,31 +512,8 @@ export default function SettingsPage() {
           </Row>
         </Card>
 
-        <Card title="判定の基準" note="迷ったら「標準」「ふつう」のままで大丈夫です。">
-          <p className="mb-2 text-[14px] font-bold">施設の得意なケア</p>
-          <div className="grid gap-2 sm:grid-cols-3">
-            {(Object.keys(PRESETS) as PresetId[]).map((id) => (
-              <label
-                key={id}
-                className={cx(
-                  "cursor-pointer rounded-2xl border-2 p-3",
-                  s.preset === id ? "border-brand bg-brand-tint" : "border-line bg-sheet hover:border-brand-soft",
-                )}
-              >
-                <input
-                  type="radio"
-                  name="preset"
-                  className="sr-only"
-                  checked={s.preset === id}
-                  onChange={() => setAll({ preset: id, weights: { ...PRESETS[id].weights } })}
-                />
-                <span className="block text-[15px] font-bold">{PRESETS[id].label}</span>
-                <span className="block text-[12px] text-ink-soft">{PRESETS[id].description}</span>
-              </label>
-            ))}
-          </div>
-
-          <div className="mt-5 space-y-1">
+        <Card title="判定の基準" note="迷ったら「ふつう」のままで大丈夫です。">
+          <div className="space-y-1">
             <Row label="判定のきびしさ" hint="きびしめにすると、同じ方でも判定が下がりやすくなります。">
               <Segmented<Strictness | "custom">
                 label="判定のきびしさ"
@@ -669,7 +644,6 @@ export default function SettingsPage() {
                 <span className="font-semibold">v{h.version}</span>
                 <span className="text-ink-soft">{fmt(h.changedAt)}</span>
                 <span className="text-ink-soft">{h.changedBy}</span>
-                <span className="text-mute">基準：{PRESETS[h.settings.preset]?.label ?? h.settings.preset}</span>
               </li>
             ))}
           </ul>
