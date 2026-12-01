@@ -28,21 +28,39 @@ describe("カスハラ発生予測スコア（判定2）", () => {
 
   it("面談の態度・要求水準と、要求が高い×暴言・暴力の組み合わせを加点し、内訳を残す", () => {
     const r = relationRisk({
-      interview: record({ attitudes: ["highPressure"], demandLevel: "reportEveryInjury", bpsd: ["aggression"] }),
+      interview: record({ attitudes: ["highPressure"], demands: ["reportEveryInjury"], bpsd: ["aggression"] }),
       answers: null,
       profile: emptyProfile(),
       gaps: [],
     });
     expect(r.factors.map((f) => [f.source, f.points])).toEqual([
       ["面談", 20],
-      ["面談", 12],
+      ["面談", 10],
       ["組み合わせ", 20],
     ]);
-    expect(r).toMatchObject({ score: 52, signal: "caution" });
+    expect(r).toMatchObject({ score: 50, signal: "caution" });
+  });
+
+  it("A-2〜A-4 は選んだ選択肢の合計（1つの設問で +25 点まで）。協力的な選択肢は減点", () => {
+    const r = relationRisk({
+      interview: record({
+        leaveReasons: ["complaint", "evicted"],
+        demands: ["followsPolicy"],
+        familyRelations: ["othersInterfere", "money"],
+      }),
+      answers: null,
+      profile: emptyProfile(),
+      gaps: [],
+    });
+    expect(r.factors.map((f) => f.points)).toEqual([25, -5, 25]);
+    expect(r.factors[0].text).toBe("A-2 移る理由：前の施設・病院への不満・トラブル、前の施設からの退去打診・短期間での転々");
+    expect(r.score).toBe(45);
+    expect(r.actions).toContain("費用を負担する方と支払い方法を、契約前に書面で確認する");
+    expect(r.actions).toContain("ご家族の同意を得て、前の施設に退去の経緯と、そこで困ったことを確認する");
   });
 
   it("ご家族の認識と資料のギャップで係数を掛け、相談員の所感で最後に補正する", () => {
-    const interview = record({ attitudes: ["interrupts"], leaveReason: "complaint", staffConcern: 5 });
+    const interview = record({ attitudes: ["interrupts"], leaveReasons: ["complaint"], staffConcern: 5 });
     const r = relationRisk({ interview, answers: null, profile: emptyProfile(), gaps: [gap("大"), gap("中")] });
     // (18 + 15) × 1.3 + 12 = 54.9 → 55
     expect(r.multiplier).toBeCloseTo(1.3);
@@ -62,7 +80,7 @@ describe("カスハラ発生予測スコア（判定2）", () => {
       profile: emptyProfile(),
       settings: defaultSettings(),
       answers,
-      interview: record({ attitudes: ["condescending"], demandLevel: "specialTreatment", staffConcern: 4 }),
+      interview: record({ attitudes: ["condescending"], demands: ["specialTreatment"], staffConcern: 4 }),
     });
     const risk = r.relation!;
     expect(risk.factors.some((f) => f.text.includes("限界"))).toBe(true);

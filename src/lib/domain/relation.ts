@@ -2,9 +2,9 @@
 // 面談でスタッフが記録したご家族の言動（A 項目）、アンケートの回答と自由記述、
 // ご家族の認識と資料のギャップから計算する。入居判定の A〜E とは別枠で出し、
 // 点数の内訳（どの記録から何点か）を必ず一緒に示す。
-import type { Interview } from "./interview";
+import { DEMAND_LEVELS, FAMILY_RELATIONS, LEAVE_REASONS, scoredTotal, type Interview, type ScoredOption } from "./interview";
 import type { SurveyAnswers } from "./survey";
-import type { Gap, ResidentProfile } from "./types";
+import { ACUTE_RISK_ITEMS, type Gap, type ResidentProfile } from "./types";
 
 export type RelationSignal = "safe" | "caution" | "danger";
 
@@ -63,9 +63,11 @@ export function relationRisk({
   const add = (source: RelationFactor["source"], t: string, points: number) => factors.push({ source, text: t, points });
 
   // ---- A. 面談でのご家族の言動 ----
+  const demands = interview?.demands ?? [];
   const highDemand =
-    interview?.demandLevel === "reportEveryInjury" ||
-    interview?.demandLevel === "specialTreatment" ||
+    demands.includes("reportEveryInjury") ||
+    demands.includes("specialTreatment") ||
+    demands.includes("zeroRisk") ||
     answers?.f_reportFrequency === "daily";
   if (!interview) {
     missing.push("家族面談の記録がありません（面談で記録すると、ご家族の言動をスコアに入れます）");
@@ -75,17 +77,25 @@ export function relationRisk({
     if (a.includes("interrupts")) add("面談", "説明を遮る・自分の話ばかりする様子があった", 18);
     if (a.includes("condescending")) add("面談", "スタッフを見下す発言があった", 20);
     if (a.includes("cooperative")) add("面談", "協力的・傾聴姿勢があった", -10);
-    if (interview.leaveReason === "complaint") add("面談", "前の施設への不満・トラブルで移ろうとしている", 15);
-    if (interview.demandLevel === "reportEveryInjury") add("面談", "小さなケガでも都度報告を求めている", 12);
-    if (interview.demandLevel === "specialTreatment") add("面談", "個別対応（特別扱い）を強く希望している", 15);
-    if (interview.familyRelation === "othersInterfere") add("面談", "キーパーソン以外の親族が口を出す（言った・言わないになりやすい）", 10);
-    if (interview.familyRelation === "keyPersonUninvolved") add("面談", "キーパーソンが非協力的（丸投げ）", 8);
+    // A-2〜A-4: 選んだ選択肢の合計（1つの設問で +25・−10 まで）
+    const scored = [
+      ["A-2 移る理由", LEAVE_REASONS, interview.leaveReasons],
+      ["A-3 要求の水準", DEMAND_LEVELS, interview.demands],
+      ["A-4 親族間の関係", FAMILY_RELATIONS, interview.familyRelations],
+    ] as const;
+    for (const [title, options, selected] of scored) {
+      const picked = (options as readonly ScoredOption<string>[]).filter((o) => (selected as readonly string[]).includes(o.value));
+      if (picked.length === 0) continue;
+      const total = scoredTotal(options as readonly ScoredOption<string>[], selected as string[]);
+      if (total !== 0) add("面談", `${title}：${picked.map((o) => o.label).join("、")}`, total);
+    }
 
     // 特別な組み合わせ: ご家族の要求が高い ＋ ご本人に暴言・暴力がある
     const aggression = interview.bpsd.includes("aggression") || profile.cognition.aggression;
     if (highDemand && aggression) add("組み合わせ", "ご家族の要求が高く、ご本人に暴言・暴力がある（現場の負担と苦情が重なりやすい）", 20);
     // 急変・事故が多い ＋ 都度の報告を求める
-    if (interview.acuteRisk === "high" && (interview.demandLevel === "reportEveryInjury" || answers?.f_reportFrequency === "daily")) {
+    const acute = interview.acuteRisk === "high" || ACUTE_RISK_ITEMS.filter((r) => profile.risk[r.id]).length >= 2;
+    if (acute && (demands.includes("reportEveryInjury") || answers?.f_reportFrequency === "daily")) {
       add("組み合わせ", "急変・事故のリスクが高く、細かい報告を求めている（報告の回数が増え、漏れが苦情になりやすい）", 12);
     }
   }
@@ -140,16 +150,27 @@ export function relationActions(r: Pick<RelationRisk, "signal" | "multiplier">, 
   const out: string[] = [];
   if (r.signal === "safe") return out;
   out.push("入居前の説明は、施設長または管理者が同席して行い、説明した内容と日時を記録に残す");
-  if (interview?.familyRelation === "othersInterfere" || answers?.f_otherFamily === "involved") {
+  const rel = interview?.familyRelations ?? [];
+  const dem = interview?.demands ?? [];
+  if (rel.includes("othersInterfere") || rel.includes("distantRelative") || answers?.f_otherFamily === "involved") {
     out.push("施設からの連絡と相談の窓口になるキーパーソンを一人に決めてもらい、書面に残す");
   }
-  if (interview?.demandLevel === "reportEveryInjury" || answers?.f_reportFrequency === "daily") {
+  if (dem.includes("reportEveryInjury") || answers?.f_reportFrequency === "daily") {
     out.push("どんなときに・どの方法で連絡するか（連絡のルール）を文書で取り決め、ご家族の署名をもらう");
   }
-  if (interview?.demandLevel === "specialTreatment") {
+  if (dem.includes("delegateAll") || rel.includes("keyPersonUninvolved")) {
+    out.push("通院の付き添い・日用品の補充など、ご家族にお願いすることを一覧にして入居前に合意する");
+  }
+  if (rel.includes("money")) {
+    out.push("費用を負担する方と支払い方法を、契約前に書面で確認する");
+  }
+  if (interview?.leaveReasons.includes("evicted")) {
+    out.push("ご家族の同意を得て、前の施設に退去の経緯と、そこで困ったことを確認する");
+  }
+  if (dem.includes("specialTreatment")) {
     out.push("施設で対応できること・できないことを一覧にして説明し、個別対応の範囲を入居前に合意する");
   }
-  if (answers?.f_priority === "absoluteSafety" || answers?.q3_falls === "noInjury") {
+  if (answers?.f_priority === "absoluteSafety" || answers?.q3_falls === "noInjury" || dem.includes("zeroRisk")) {
     out.push("転倒などを完全には防げないことを説明し、転倒リスク説明・同意書（念書）を交わしてから入居する");
   }
   if (r.multiplier > 1) {

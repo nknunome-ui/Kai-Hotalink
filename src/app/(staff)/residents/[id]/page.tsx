@@ -428,15 +428,19 @@ function InterviewStep({ resident, progress, onChange }: { resident: Resident; p
               <Check key={o.value} label={o.label} checked={draft.attitudes.includes(o.value)} onChange={() => set({ attitudes: toggle(draft.attitudes, o.value) })} />
             ))}
           </div>
+          <Note label="A-1 その他" placeholder="その他（録音された、細かい詮索があった など）" value={draft.attitudeNote} onChange={(v) => set({ attitudeNote: v })} />
         </Question>
-        <Question label="A-2. 前の施設・サービスから移る理由">
-          <Choice options={LEAVE_REASONS} value={draft.leaveReason} onChange={(v) => set({ leaveReason: v })} />
+        <Question label="A-2. 前の施設・サービスから移る理由" note="当てはまるものをすべて">
+          <MultiChoice options={LEAVE_REASONS} value={draft.leaveReasons} onChange={(v) => set({ leaveReasons: v })} />
+          <Note label="A-2 その他" placeholder="その他・補足" value={draft.leaveNote} onChange={(v) => set({ leaveNote: v })} />
         </Question>
-        <Question label="A-3. 施設への期待・要求の水準">
-          <Choice options={DEMAND_LEVELS} value={draft.demandLevel} onChange={(v) => set({ demandLevel: v })} />
+        <Question label="A-3. 施設への期待・要求の水準" note="当てはまるものをすべて">
+          <MultiChoice options={DEMAND_LEVELS} value={draft.demands} onChange={(v) => set({ demands: v })} />
+          <Note label="A-3 その他" placeholder="その他・補足（ご家族の言葉など）" value={draft.demandNote} onChange={(v) => set({ demandNote: v })} />
         </Question>
-        <Question label="A-4. 親族間の関係">
-          <Choice options={FAMILY_RELATIONS} value={draft.familyRelation} onChange={(v) => set({ familyRelation: v })} />
+        <Question label="A-4. 親族間の関係" note="当てはまるものをすべて">
+          <MultiChoice options={FAMILY_RELATIONS} value={draft.familyRelations} onChange={(v) => set({ familyRelations: v })} />
+          <Note label="A-4 その他" placeholder="その他・補足" value={draft.familyNote} onChange={(v) => set({ familyNote: v })} />
         </Question>
         <Question label="A-5. 相談員の所感" note="1＝安全そう、5＝かなり要注意">
           <Choice
@@ -444,6 +448,13 @@ function InterviewStep({ resident, progress, onChange }: { resident: Resident; p
             value={draft.staffConcern}
             onChange={(v) => set({ staffConcern: v })}
             inline
+          />
+          <Note
+            label="所感メモ"
+            placeholder="所感メモ（気になった言葉や違和感を、そのまま書いてください）"
+            value={draft.staffConcernNote}
+            onChange={(v) => set({ staffConcernNote: v })}
+            rows={3}
           />
         </Question>
       </div>
@@ -456,14 +467,7 @@ function InterviewStep({ resident, progress, onChange }: { resident: Resident; p
               <Check key={o.value} label={o.label} checked={draft.bpsd.includes(o.value)} onChange={() => set({ bpsd: toggle(draft.bpsd, o.value) })} />
             ))}
           </div>
-          <Textarea
-            rows={2}
-            className="mt-2"
-            aria-label="B-2 その他の症状"
-            placeholder="その他（帰宅願望、収集癖、飲酒・喫煙への執着、自傷など）"
-            value={draft.bpsdNote}
-            onChange={(e) => set({ bpsdNote: e.target.value })}
-          />
+          <Note label="B-2 その他の症状" placeholder="その他（帰宅願望、収集癖、飲酒・喫煙への執着など）" value={draft.bpsdNote} onChange={(v) => set({ bpsdNote: v })} />
         </Question>
         <Question label="B-3. ご本人の入居への納得度">
           <Choice options={CONSENTS} value={draft.consent} onChange={(v) => set({ consent: v })} />
@@ -484,6 +488,48 @@ function InterviewStep({ resident, progress, onChange }: { resident: Resident; p
       </Button>
     </Step>
   );
+}
+
+/** 複数選択（選択肢の下に、具体的な言動のイメージを小さく出す） */
+function MultiChoice<T extends string>({
+  options,
+  value,
+  onChange,
+}: {
+  options: readonly { value: T; label: string; example: string }[];
+  value: T[];
+  onChange: (v: T[]) => void;
+}) {
+  return (
+    <div className="space-y-1">
+      {options.map((o) => (
+        <Check
+          key={o.value}
+          label={o.label}
+          checked={value.includes(o.value)}
+          onChange={(on) => onChange(on ? [...value, o.value] : value.filter((x) => x !== o.value))}
+          note={o.example ? <span className="block text-[12px] text-mute">{o.example}</span> : undefined}
+        />
+      ))}
+    </div>
+  );
+}
+
+/** 設問の下の自由記述欄 */
+function Note({
+  label,
+  placeholder,
+  value,
+  onChange,
+  rows = 2,
+}: {
+  label: string;
+  placeholder: string;
+  value: string;
+  onChange: (v: string) => void;
+  rows?: number;
+}) {
+  return <Textarea rows={rows} className="mt-2" aria-label={label} placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} />;
 }
 
 function Question({ label, note, children }: { label: string; note?: string; children: React.ReactNode }) {
