@@ -19,6 +19,7 @@ const base = (): Resident => ({
   documents: [],
   interview: null,
   survey: null,
+  textAnalysis: null,
   latestJudgment: null,
 });
 

@@ -64,9 +64,16 @@ function Survey() {
       const a = answers[q.id];
       return Array.isArray(a) ? a.length === 0 : !a;
     });
-    if (missing) {
-      setError("まだ答えていない質問があります");
-      document.getElementById(`q-${missing.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+    // 「その他」を選んだのに内容が空
+    const otherEmpty = data!.questions.find((q) => {
+      if (!q.other) return false;
+      const a = answers[q.id];
+      const chose = Array.isArray(a) ? a.includes("other") : a === "other";
+      return chose && !String(answers[`${q.id}_other`] ?? "").trim();
+    });
+    if (missing || otherEmpty) {
+      setError(missing ? "まだ答えていない質問があります" : "「その他」を選んだ質問に、内容をご記入ください");
+      document.getElementById(`q-${(missing ?? otherEmpty)!.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
       return;
     }
     setBusy(true);
@@ -91,9 +98,9 @@ function Survey() {
     <Frame facility={data.facilityName}>
       <h1 className="mb-3 text-[24px] font-bold leading-snug">{data.residentName} 様のご入居にあたってのアンケート</h1>
       <p className="mb-2 text-[16px] leading-relaxed text-ink-soft">
-        ご本人の今のご様子と、ご家族のお考えやご希望をうかがい、ご入居前のご説明と、施設での受け入れの準備に役立てるためのものです。正解や間違いはありません。思ったとおりにお答えください。
+        ご本人の普段のご様子と、ご家族のお考え・ご希望をうかがい、事前のご説明や受け入れ準備に役立てるためのアンケートです。良い・悪いの正解はありませんので、率直なお気持ちをお聞かせください。
       </p>
-      <p className="mb-8 text-[14px] text-mute">所要時間は5〜10分ほどです。ご本人の状態は、おおよそで大丈夫です。</p>
+      <p className="mb-8 text-[14px] text-mute">所要時間は約7〜10分です。ご本人の状態は、おおよそで大丈夫です。</p>
 
       <form onSubmit={submit} className="space-y-6">
         {data.questions.map((q, i) => (
@@ -109,8 +116,10 @@ function Survey() {
               q={q}
               value={answers[q.id]}
               follow={q.followUp ? (answers[q.followUp.id] as string | undefined) : undefined}
+              other={answers[`${q.id}_other`] as string | undefined}
               onChange={(v) => setAnswers((a) => ({ ...a, [q.id]: v }))}
               onFollow={(v) => q.followUp && setAnswers((a) => ({ ...a, [q.followUp!.id]: v }))}
+              onOther={(v) => setAnswers((a) => ({ ...a, [`${q.id}_other`]: v }))}
             />
           </div>
         ))}
@@ -157,36 +166,52 @@ function QuestionCard({
   q,
   value,
   follow,
+  other,
   onChange,
   onFollow,
+  onOther,
 }: {
   n: number;
   q: SurveyQuestion;
   value: string | string[] | undefined;
   follow?: string;
+  other?: string;
   onChange: (v: string | string[]) => void;
   onFollow: (v: string) => void;
+  onOther: (v: string) => void;
 }) {
   const list = Array.isArray(value) ? value : [];
+  const choseOther = q.other && (q.type === "single" ? value === "other" : list.includes("other"));
   return (
     <fieldset id={`q-${q.id}`} className="scroll-mt-6 rounded-3xl bg-sheet p-5 shadow-card sm:p-6">
       <legend className="sr-only">質問 {n}</legend>
       <p className="mb-4 flex gap-3 text-[17px] font-bold leading-relaxed">
         <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-brand-strong text-[15px] text-white">{n}</span>
-        <span>{q.text}</span>
+        <span>
+          {q.text}
+          {q.recommended && <span className="ml-2 align-middle text-[13px] font-semibold text-brand-strong">（できるだけご記入ください）</span>}
+          {q.type === "multi" && <span className="ml-2 align-middle text-[13px] font-normal text-mute">（いくつでも）</span>}
+        </span>
       </p>
+      {q.type === "text" && !q.short && q.hint && (
+        <p id={`hint-${q.id}`} className="mb-2 rounded-2xl bg-brand-tint px-3 py-2 text-[14px] leading-relaxed text-ink-soft">
+          {q.hint}
+        </p>
+      )}
       {q.type === "text" && q.short ? (
         <input
           type="text"
           maxLength={200}
+          placeholder={q.hint}
           value={(value as string) ?? ""}
           onChange={(e) => onChange(e.target.value)}
           className="min-h-12 w-full rounded-2xl border-2 border-line px-3 py-2 text-[16px] focus:border-brand focus:outline-none focus:ring-4 focus:ring-brand-tint"
         />
       ) : q.type === "text" ? (
         <textarea
-          rows={4}
+          rows={5}
           maxLength={2000}
+          aria-describedby={q.hint ? `hint-${q.id}` : undefined}
           value={(value as string) ?? ""}
           onChange={(e) => onChange(e.target.value)}
           className="w-full rounded-2xl border-2 border-line px-3 py-2 text-[16px] focus:border-brand focus:outline-none focus:ring-4 focus:ring-brand-tint"
@@ -219,6 +244,18 @@ function QuestionCard({
             );
           })}
         </div>
+      )}
+      {choseOther && (
+        <label className="mt-3 block">
+          <span className="mb-1 block text-[15px]">「その他」の内容をご記入ください</span>
+          <textarea
+            rows={2}
+            maxLength={1000}
+            value={other ?? ""}
+            onChange={(e) => onOther(e.target.value)}
+            className="w-full rounded-2xl border-2 border-line px-3 py-2 text-[16px] focus:border-brand focus:outline-none focus:ring-4 focus:ring-brand-tint"
+          />
+        </label>
       )}
       {q.followUp && value === q.followUp.whenValue && (
         <label className="mt-4 block">

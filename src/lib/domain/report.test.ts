@@ -64,7 +64,7 @@ describe("判定レポート", () => {
   it("「検討」の項目に当てはまれば、施設内で検討するよう結論とやることに出す", () => {
     const s = settings();
     s.acceptance.medical.insulin = "review";
-    s.acceptance.acceptsWandering = "review";
+    s.acceptance.behaviors.wandering = "review";
     const r = judge({
       residentName: "",
       profile: profile((p) => {

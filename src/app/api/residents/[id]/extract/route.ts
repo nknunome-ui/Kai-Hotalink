@@ -14,7 +14,11 @@ export const POST = handle(async (req: Request, ctx: RouteContext<"/api/resident
   const { id } = await ctx.params;
   const resident = await getResident(staff.facilityId, id);
 
-  const notes = [resident.staffNotes, resident.interviewNotes && `【面談メモ】\n${resident.interviewNotes}`]
+  const notes = [
+    resident.staffNotes,
+    resident.interviewNotes && `【面談メモ】\n${resident.interviewNotes}`,
+    resident.priorFacilityNotes && `【前施設・ケアマネからの申し送り】\n${resident.priorFacilityNotes}`,
+  ]
     .filter(Boolean)
     .join("\n\n");
   if (resident.documents.length === 0 && !notes.trim()) {

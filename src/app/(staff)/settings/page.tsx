@@ -4,6 +4,7 @@ import { GradeLantern } from "@/components/GradeLantern";
 import { Button, Field, Input, Notice, Segmented, Select, cx } from "@/components/ui";
 import { useAuth } from "@/lib/client/auth";
 import {
+  hasNurseGapDays,
   MEDICAL_CARE,
   MEDICAL_GROUPS,
   type CareCapacities,
@@ -15,12 +16,18 @@ import {
 import { PRESETS } from "@/lib/domain/presets";
 import type { SettingsHistoryEntry, SettingsRecord } from "@/lib/domain/records";
 import {
+  ADHOC_CONTACTS,
+  BEHAVIORS,
   CARE_LEVEL_LABELS,
-  DEMENTIA_LABELS,
+  INDEPENDENCE_HINTS,
+  REGULAR_CONTACTS,
+  type AdhocContact,
+  type RegularContact,
+  INDEPENDENCE_LABELS,
   type Accept,
   type Acceptance,
   type CareLevel,
-  type DementiaLevel,
+  type IndependenceLevel,
   type FacilitySettings,
   type GapSensitivity,
   type Grade,
@@ -38,10 +45,6 @@ interface SimRow {
 const fmt = (iso: string) =>
   new Date(iso).toLocaleString("ja-JP", { year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
-const SUPPORT: ["contactsMinorChanges" | "routineReport", string][] = [
-  ["contactsMinorChanges", "小さな変化でもご家族に連絡"],
-  ["routineReport", "月1回程度の定期報告"],
-];
 
 type Strictness = "lenient" | "normal" | "strict";
 const STRICTNESS: Record<Strictness, { label: string; thresholds: Thresholds }> = {
@@ -77,17 +80,14 @@ function ranges<K extends number>(levels: Record<K, Accept>, labels: Record<K, s
   return out;
 }
 
-const DEMENTIA_SHORT = Object.fromEntries(
-  Object.entries(DEMENTIA_LABELS).map(([k, l]) => [k, l.split("（")[0]]),
-) as Record<DementiaLevel, string>;
 
 /** 受け入れる・検討・受け入れない方の一覧（設定画面の上に出す） */
 function summarize(acc: Acceptance): Summary {
   const out: Summary = { yes: [], review: [], no: [] };
   for (const a of ["yes", "review", "no"] as Accept[]) {
     for (const r of ranges(acc.careLevels, CARE_LEVEL_LABELS, a)) out[a].push(`${r}の方`);
-    for (const r of ranges(acc.dementiaLevels, DEMENTIA_SHORT, a)) {
-      out[a].push(r === "なし" ? "認知症のない方" : r.startsWith("なし〜") ? `認知症が「${r.slice(3)}」までの方` : `認知症が「${r}」の方`);
+    for (const r of ranges(acc.independenceLevels, INDEPENDENCE_LABELS, a)) {
+      out[a].push(r === "自立" ? "認知症のない方（自立度：自立）" : `認知症の日常生活自立度が「${r}」の方`);
     }
   }
   const yesMedical = MEDICAL_CARE.filter((m) => acc.medical[m.id] === "both" || acc.medical[m.id] === "day");
@@ -100,8 +100,7 @@ function summarize(acc: Acceptance): Summary {
   }
   const states: [Accept, string][] = [
     [acc.acceptsBedridden, "寝たきりの方"],
-    [acc.acceptsWandering, "徘徊のある方"],
-    [acc.acceptsAggression, "暴言・暴力のある方"],
+    ...BEHAVIORS.map((b) => [acc.behaviors[b.id], `${b.label}のある方`] as [Accept, string]),
   ];
   for (const [a, l] of states) out[a].push(l);
   return out;
@@ -144,11 +143,13 @@ function Tri({ label, value, onChange }: { label: string; value: Accept; onChang
 function LevelTable<K extends number>({
   title,
   labels,
+  hints,
   value,
   onChange,
 }: {
   title: string;
   labels: Record<K, string>;
+  hints?: Record<K, string>;
   value: Record<K, Accept>;
   onChange: (v: Record<K, Accept>) => void;
 }) {
@@ -159,7 +160,10 @@ function LevelTable<K extends number>({
       <div className="space-y-1.5">
         {keys.map((k) => (
           <div key={k} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-2xl bg-paper py-1 pr-1 pl-4">
-            <span className="text-[14px] font-semibold">{labels[k]}</span>
+            <span className="min-w-0 py-1 text-[14px] font-semibold">
+              {labels[k]}
+              {hints && <span className="block text-[12px] font-normal text-mute">{hints[k]}</span>}
+            </span>
             <Tri label={`${title}：${labels[k]}`} value={value[k]} onChange={(v) => onChange({ ...value, [k]: v })} />
           </div>
         ))}
@@ -373,11 +377,18 @@ export default function SettingsPage() {
               onChange={(v) => setAcc({ nurseStaffing: v })}
               options={[
                 { value: "24h", label: "24時間常駐" },
-                { value: "day", label: "日中のみ" },
+                { value: "day", label: "日中のみ（毎日）" },
+                { value: "fiveDays", label: "週5日ほど・日中" },
+                { value: "weekdays", label: "平日の日中のみ" },
                 { value: "none", label: "配置なし", tone: "no" },
               ]}
             />
           </Row>
+          {hasNurseGapDays(acc.nurseStaffing) && (
+            <p className="mb-2 rounded-2xl bg-brand-tint px-3 py-2 text-[13px]">
+              看護師がいない日（土日など）がある設定です。毎日の処置が必要な医療的ケア（喀痰吸引・経管栄養・点滴・インスリン注射など）が必要な方は、判定が C（看護師のいない日の対応を検討）になります。
+            </p>
+          )}
           {acc.nurseStaffing !== "24h" && (
             <p className="mb-2 rounded-2xl bg-brand-tint px-3 py-2 text-[13px]">
               夜間は看護師がいない設定です。夜間の医療的ケアは、研修を受けた介護職などで対応できる項目だけ「日中・夜間」にしてください。
@@ -445,37 +456,62 @@ export default function SettingsPage() {
             value={acc.careLevels}
             onChange={(careLevels) => setAcc({ careLevels })}
           />
-          <LevelTable<DementiaLevel>
-            title="認知症の程度"
-            labels={DEMENTIA_SHORT}
-            value={acc.dementiaLevels}
-            onChange={(dementiaLevels) => setAcc({ dementiaLevels })}
+          <LevelTable<IndependenceLevel>
+            title="認知症高齢者の日常生活自立度"
+            labels={INDEPENDENCE_LABELS}
+            hints={INDEPENDENCE_HINTS}
+            value={acc.independenceLevels}
+            onChange={(independenceLevels) => setAcc({ independenceLevels })}
           />
           <Row label="寝たきりの方">
             <Tri label="寝たきりの方" value={acc.acceptsBedridden} onChange={(v) => setAcc({ acceptsBedridden: v })} />
           </Row>
-          <Row label="徘徊のある方">
-            <Tri label="徘徊のある方" value={acc.acceptsWandering} onChange={(v) => setAcc({ acceptsWandering: v })} />
-          </Row>
-          <Row label="暴言・暴力のある方">
-            <Tri label="暴言・暴力のある方" value={acc.acceptsAggression} onChange={(v) => setAcc({ acceptsAggression: v })} />
-          </Row>
         </Card>
 
-        <Card title="施設の体制" note="判定の A〜E には影響しません。ご家族への事前説明や、同意書の文案に使います。">
-          {SUPPORT.map(([k, l]) => (
-            <Row key={k} label={l}>
-              <Segmented<"yes" | "no">
-                label={l}
-                value={acc[k] ? "yes" : "no"}
-                onChange={(v) => setAcc({ [k]: v === "yes" })}
-                options={[
-                  { value: "yes", label: "している" },
-                  { value: "no", label: "していない", tone: "no" },
-                ]}
+        <Card title="認知・行動面の症状" note="症状ごとに選びます。状態の確認（2）と家族面談（3）で、どちらかにチェックがあれば当てはまるとして判定します。">
+          {BEHAVIORS.map((b) => (
+            <Row key={b.id} label={b.label} hint={b.hint}>
+              <Tri
+                label={b.label}
+                value={acc.behaviors[b.id]}
+                onChange={(v) => setAcc({ behaviors: { ...acc.behaviors, [b.id]: v } })}
               />
             </Row>
           ))}
+        </Card>
+
+        <Card
+          title="ご家族への連絡体制"
+          note="家族アンケートで聞く連絡の希望と比べます。ご家族の希望が施設の体制より細かいと、入居前に説明すべき点として出し、大きく違うときは判定 A を B（連絡の取り決めが条件）にします。"
+        >
+          <Row label="① 定期連絡" hint="変化がなくても、ご様子を伝える頻度">
+            <Select
+              aria-label="定期連絡の体制"
+              className="w-auto min-w-56"
+              value={acc.regularContact}
+              onChange={(e) => setAcc({ regularContact: e.target.value as RegularContact })}
+            >
+              {[...REGULAR_CONTACTS].reverse().map((c) => (
+                <option key={c.value} value={c.value}>
+                  {c.label}
+                </option>
+              ))}
+            </Select>
+          </Row>
+          <Row label="② 随時連絡" hint="体調の変化や出来事があったとき、どの程度から連絡するか">
+            <Select
+              aria-label="随時連絡の体制"
+              className="w-auto min-w-56 max-w-full"
+              value={acc.adhocContact}
+              onChange={(e) => setAcc({ adhocContact: e.target.value as AdhocContact })}
+            >
+              {ADHOC_CONTACTS.map((c) => (
+                <option key={c.value} value={c.value}>
+                  {c.label}
+                </option>
+              ))}
+            </Select>
+          </Row>
         </Card>
 
         <Card title="判定の基準" note="迷ったら「標準」「ふつう」のままで大丈夫です。">

@@ -7,11 +7,11 @@ import { JudgmentReport, JudgmentSummary } from "@/components/JudgmentPanel";
 import { ProfileForm } from "@/components/ProfileForm";
 import { SurveySheetButton } from "@/components/SurveySheet";
 import { SurveyQr } from "@/components/SurveyQr";
-import { Button, Check, Field, Notice, Step, StepBadge, Textarea, cx } from "@/components/ui";
+import { Button, Check, Field, Input, Notice, Step, StepBadge, Textarea, cx } from "@/components/ui";
 import { useAuth } from "@/lib/client/auth";
 import { clientStorage, storageErrorMessage } from "@/lib/client/firebase";
 import {
-  ACUTE_RISKS,
+  CONSENTS,
   ATTITUDES,
   BPSD_ITEMS,
   DEMAND_LEVELS,
@@ -23,7 +23,8 @@ import {
 import { STEP_LABELS, progressOf, type Progress, type StepKey } from "@/lib/domain/progress";
 import type { JudgmentRecord, Resident } from "@/lib/domain/records";
 import { labelOf, type SurveyQuestion } from "@/lib/domain/survey";
-import { emptyProfile, type ResidentProfile } from "@/lib/domain/types";
+import { findingKey, findingLabel } from "@/lib/domain/textRisk";
+import { BEHAVIORS, emptyProfile, type ResidentProfile } from "@/lib/domain/types";
 
 interface Detail {
   resident: Resident;
@@ -382,7 +383,19 @@ function InterviewStep({ resident, progress, onChange }: { resident: Resident; p
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const set = (patch: Partial<InterviewDraft>) => setDraft({ ...draft, ...patch });
+  // B-2 は、はじめての記録で自分で触るまでは、状態の確認（2）の症状に合わせて表示する
+  // （AI の読み取りや保存で 2 が変わったときにも追いつくように、値として持たずに毎回求める）
+  const [bpsdTouched, setBpsdTouched] = useState(false);
+  const autoBpsd = !resident.interview && !bpsdTouched;
+  const bpsd: InterviewDraft["bpsd"] = autoBpsd
+    ? resident.profile
+      ? BEHAVIORS.filter((b) => resident.profile!.cognition[b.id]).map((b) => b.id)
+      : []
+    : draft.bpsd;
+  const set = (patch: Partial<InterviewDraft>) => {
+    if (patch.bpsd) setBpsdTouched(true);
+    setDraft({ ...draft, ...patch });
+  };
   const toggle = <T extends string>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
   const checklist = interviewChecklist(resident.profile, resident.extraction?.uncertain ?? []);
   const iv = resident.interview;
@@ -391,7 +404,7 @@ function InterviewStep({ resident, progress, onChange }: { resident: Resident; p
     setBusy(true);
     setError(null);
     try {
-      await api(`/api/residents/${resident.id}`, { method: "PATCH", body: JSON.stringify({ interview: draft }) });
+      await api(`/api/residents/${resident.id}`, { method: "PATCH", body: JSON.stringify({ interview: { ...draft, bpsd } }) });
       onChange();
     } catch (e) {
       setError(e instanceof Error ? e.message : "保存できませんでした");
@@ -424,15 +437,19 @@ function InterviewStep({ resident, progress, onChange }: { resident: Resident; p
               <Check key={o.value} label={o.label} checked={draft.attitudes.includes(o.value)} onChange={() => set({ attitudes: toggle(draft.attitudes, o.value) })} />
             ))}
           </div>
+          <Note label="A-1 その他" placeholder="その他（録音された、細かい詮索があった など）" value={draft.attitudeNote} onChange={(v) => set({ attitudeNote: v })} />
         </Question>
-        <Question label="A-2. 前の施設・サービスから移る理由">
-          <Choice options={LEAVE_REASONS} value={draft.leaveReason} onChange={(v) => set({ leaveReason: v })} />
+        <Question label="A-2. 前の施設・サービスから移る理由" note="当てはまるものをすべて">
+          <MultiChoice options={LEAVE_REASONS} value={draft.leaveReasons} onChange={(v) => set({ leaveReasons: v })} />
+          <Note label="A-2 その他" placeholder="その他・補足" value={draft.leaveNote} onChange={(v) => set({ leaveNote: v })} />
         </Question>
-        <Question label="A-3. 施設への期待・要求の水準">
-          <Choice options={DEMAND_LEVELS} value={draft.demandLevel} onChange={(v) => set({ demandLevel: v })} />
+        <Question label="A-3. 施設への期待・要求の水準" note="当てはまるものをすべて">
+          <MultiChoice options={DEMAND_LEVELS} value={draft.demands} onChange={(v) => set({ demands: v })} />
+          <Note label="A-3 その他" placeholder="その他・補足（ご家族の言葉など）" value={draft.demandNote} onChange={(v) => set({ demandNote: v })} />
         </Question>
-        <Question label="A-4. 親族間の関係">
-          <Choice options={FAMILY_RELATIONS} value={draft.familyRelation} onChange={(v) => set({ familyRelation: v })} />
+        <Question label="A-4. 親族間の関係" note="当てはまるものをすべて">
+          <MultiChoice options={FAMILY_RELATIONS} value={draft.familyRelations} onChange={(v) => set({ familyRelations: v })} />
+          <Note label="A-4 その他" placeholder="その他・補足" value={draft.familyNote} onChange={(v) => set({ familyNote: v })} />
         </Question>
         <Question label="A-5. 相談員の所感" note="1＝安全そう、5＝かなり要注意">
           <Choice
@@ -441,23 +458,38 @@ function InterviewStep({ resident, progress, onChange }: { resident: Resident; p
             onChange={(v) => set({ staffConcern: v })}
             inline
           />
+          <Note
+            label="所感メモ"
+            placeholder="所感メモ（気になった言葉や違和感を、そのまま書いてください）"
+            value={draft.staffConcernNote}
+            onChange={(v) => set({ staffConcernNote: v })}
+            rows={3}
+          />
         </Question>
       </div>
 
       <h3 className="mt-7 mb-3 text-[16px] font-bold">B. ご本人の状態</h3>
       <div className="space-y-5">
-        <Question label="B-2. BPSD（周辺症状）" note="当てはまるものをすべて。なければ空のまま">
+        <Question label="B-2. BPSD（周辺症状）" note="当てはまるものをすべて。2 の「状態の確認」でチェックした症状は最初から入っています">
           <div className="grid gap-x-6 sm:grid-cols-2">
             {BPSD_ITEMS.map((o) => (
-              <Check key={o.value} label={o.label} checked={draft.bpsd.includes(o.value)} onChange={() => set({ bpsd: toggle(draft.bpsd, o.value) })} />
+              <Check key={o.value} label={o.label} checked={bpsd.includes(o.value)} onChange={() => set({ bpsd: toggle(bpsd, o.value) })} />
             ))}
           </div>
+          <Note label="B-2 その他の症状" placeholder="その他（帰宅願望、収集癖、飲酒・喫煙への執着など）" value={draft.bpsdNote} onChange={(v) => set({ bpsdNote: v })} />
         </Question>
-        <Question label="B-3. 急変・事故のリスク">
-          <Choice options={ACUTE_RISKS} value={draft.acuteRisk} onChange={(v) => set({ acuteRisk: v })} />
+        <Question label="B-3. ご本人の入居への納得度">
+          <Choice options={CONSENTS} value={draft.consent} onChange={(v) => set({ consent: v })} />
+          <Input
+            className="mt-2"
+            aria-label="B-3 補足"
+            placeholder="補足（ご本人の言葉など）"
+            value={draft.consentNote}
+            onChange={(e) => set({ consentNote: e.target.value })}
+          />
         </Question>
       </div>
-      <p className="mt-3 text-[12px] text-mute">要介護度・認知症の程度は、2 の「状態の確認」で入力します。</p>
+      <p className="mt-3 text-[12px] text-mute">要介護度・日常生活自立度・急変・事故のリスクは、2 の「状態の確認」で入力します。</p>
 
       {error && <div className="mt-4"><Notice tone="alert">{error}</Notice></div>}
       <Button className="mt-5" onClick={save} busy={busy}>
@@ -465,6 +497,48 @@ function InterviewStep({ resident, progress, onChange }: { resident: Resident; p
       </Button>
     </Step>
   );
+}
+
+/** 複数選択（選択肢の下に、具体的な言動のイメージを小さく出す） */
+function MultiChoice<T extends string>({
+  options,
+  value,
+  onChange,
+}: {
+  options: readonly { value: T; label: string; example: string }[];
+  value: T[];
+  onChange: (v: T[]) => void;
+}) {
+  return (
+    <div className="space-y-1">
+      {options.map((o) => (
+        <Check
+          key={o.value}
+          label={o.label}
+          checked={value.includes(o.value)}
+          onChange={(on) => onChange(on ? [...value, o.value] : value.filter((x) => x !== o.value))}
+          note={o.example ? <span className="block text-[12px] text-mute">{o.example}</span> : undefined}
+        />
+      ))}
+    </div>
+  );
+}
+
+/** 設問の下の自由記述欄 */
+function Note({
+  label,
+  placeholder,
+  value,
+  onChange,
+  rows = 2,
+}: {
+  label: string;
+  placeholder: string;
+  value: string;
+  onChange: (v: string) => void;
+  rows?: number;
+}) {
+  return <Textarea rows={rows} className="mt-2" aria-label={label} placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} />;
 }
 
 function Question({ label, note, children }: { label: string; note?: string; children: React.ReactNode }) {
@@ -606,13 +680,17 @@ function SurveyStep({
               q.type === "text"
                 ? (a as string) || "（記入なし）"
                 : (Array.isArray(a) ? a : a ? [a] : []).map((v) => labelOf(questions, q.id, v)).join("、") || "（未回答）";
-            const follow = q.followUp ? (s.answers![q.followUp.id] as string | undefined) : undefined;
+            const follow = q.followUp
+              ? (s.answers![q.followUp.id] as string | undefined)
+              : q.other
+                ? (s.answers![`${q.id}_other`] as string | undefined)
+                : undefined;
             return (
               <div key={q.id} className="px-4 py-3">
                 <dt className="text-[13px] text-ink-soft">{q.text}</dt>
                 <dd className="mt-0.5 text-[14px] font-semibold whitespace-pre-wrap">
                   {shown}
-                  {follow && <span className="mt-1 block font-normal">{follow}</span>}
+                  {follow && <span className="mt-1 block font-normal">{q.other ? `その他：${follow}` : follow}</span>}
                 </dd>
               </div>
             );
@@ -690,8 +768,69 @@ function JudgeStep({
             <JudgmentSummary record={latest} fresh={latest.id === freshId} />
           </div>
         )}
+        {latest && resident.textAnalysis && resident.textAnalysis.findings.length > 0 && (
+          <TextFindings resident={resident} busy={busy} onRejudge={run} />
+        )}
       </div>
     </aside>
+  );
+}
+
+/** 自由記述から AI が見つけた所見。スタッフが「該当しない」で外すと、判定し直してスコアから除く */
+function TextFindings({ resident, busy, onRejudge }: { resident: Resident; busy: boolean; onRejudge: () => Promise<void> }) {
+  const { api } = useAuth();
+  const [saving, setSaving] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const a = resident.textAnalysis!;
+
+  async function toggle(key: string, dismissed: boolean) {
+    setSaving(key);
+    setError(null);
+    try {
+      await api(`/api/residents/${resident.id}/text-findings`, { method: "POST", body: JSON.stringify({ key, dismissed }) });
+      await onRejudge();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "変更できませんでした");
+    } finally {
+      setSaving(null);
+    }
+  }
+
+  return (
+    <details className="mt-5 rounded-2xl bg-paper" open>
+      <summary className="cursor-pointer px-4 py-3 text-[14px] font-bold">自由記述から AI が見つけた点（{a.findings.length}件）</summary>
+      <div className="space-y-2 px-3 pb-3">
+        <p className="px-1 text-[12px] text-ink-soft">
+          カスハラ予測スコアに、強さ × 5 点（合計 30 点まで）で入ります。読み違いなら「該当しない」を押してください。判定し直してスコアから外します。
+        </p>
+        {a.findings.map((f) => {
+          const key = findingKey(f);
+          const off = a.dismissed.includes(key);
+          return (
+            <div key={key} className={cx("rounded-2xl border-2 bg-sheet p-3 text-[13px]", off ? "border-line opacity-60" : "border-brand-soft")}>
+              <p className="flex flex-wrap items-center gap-x-2 font-bold">
+                {findingLabel(f.kind)}
+                <span className="text-[12px] font-normal text-mute">強さ {f.strength}</span>
+                {off && <span className="rounded-full bg-line px-2 text-[11px] font-normal">該当しない</span>}
+              </p>
+              <p className={cx("mt-1 leading-relaxed", off && "line-through")}>「{f.quote}」</p>
+              <p className="text-[11px] text-mute">{f.source}</p>
+              <Button
+                variant="quiet"
+                className="mt-1.5 min-h-8 px-3 text-[12px]"
+                busy={saving === key}
+                disabled={busy || (saving !== null && saving !== key)}
+                onClick={() => toggle(key, !off)}
+              >
+                {off ? "スコアに戻す" : "該当しない"}
+              </Button>
+            </div>
+          );
+        })}
+        {error && <Notice tone="alert">{error}</Notice>}
+        <p className="px-1 text-[11px] text-mute">{fmt(a.at)} 解析（{a.model}）</p>
+      </div>
+    </details>
   );
 }
 

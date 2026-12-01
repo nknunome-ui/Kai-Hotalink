@@ -2,6 +2,7 @@
 import type { Interview } from "./interview";
 import type { RelationSignal } from "./relation";
 import type { SurveyAnswers } from "./survey";
+import type { TextAnalysis } from "./textRisk";
 import type { Evidence, FacilitySettings, Grade, JudgmentResult, ResidentProfile } from "./types";
 
 export interface StoredDocument {
@@ -45,6 +46,8 @@ export interface Resident {
   /** 家族面談でスタッフが入力した記録（以前のデータには無い） */
   interview: Interview | null;
   survey: SurveyState | null;
+  /** 自由記述の AI 解析（判定のときに作る。以前のデータには無い） */
+  textAnalysis: TextAnalysis | null;
   latestJudgment: {
     id: string;
     grade: Grade;

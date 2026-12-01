@@ -41,6 +41,7 @@ const settings = await import("./settings/route");
 const history = await import("./settings/history/route");
 const simulate = await import("./settings/simulate/route");
 const survey = await import("./survey/[token]/route");
+const textFindings = await import("./residents/[id]/text-findings/route");
 const { defaultSettings } = await import("@/lib/domain/presets");
 
 const req = (token: string | null, body?: unknown, method = body ? "POST" : "GET", url = "http://localhost/api") =>
@@ -139,7 +140,7 @@ describe("入居判定の通しの流れ", () => {
     );
     expect(iv.body.resident.interview).toMatchObject({ attitudes: ["cooperative"], acuteRisk: "low", recordedBy: "staff@a.jp" });
 
-    // アンケートURL発行（医療的ケアなし → 急変時の設問は出ない）
+    // アンケートURL発行
     const link = await json(await surveyLink.POST(req("staff-a", {}), params({ id })));
     let token = link.body.url.split("/survey/")[1];
     expect(token.length).toBeGreaterThan(20);
@@ -165,25 +166,34 @@ describe("入居判定の通しの流れ", () => {
     expect(JSON.stringify(sv.body)).not.toContain('"profile"');
 
     // 不正な回答は弾く、正しい回答は1回だけ受け付ける
-    expect((await survey.POST(req(null, { answers: { f_relation: "child" } }), params({ token }))).status).toBe(400);
+    expect((await survey.POST(req(null, { answers: { v_relation: "childNear" } }), params({ token }))).status).toBe(400);
+    expect(sv.body.questions).toHaveLength(22); // 基本情報2問＋全20問
     const answers = {
-      f_applicantName: "山田 太郎",
-      f_relation: "child",
-      f_contact: "090-0000-0000",
-      f_otherFamily: "involved",
-      f_careLevel: "3", // ご家族は要介護1と思っている（資料では要介護3）
-      f_mobility: "walk",
-      f_eating: "self",
-      f_toilet: "toilet",
-      f_cognition: "clear",
-      f_caregiver: "self",
-      f_reason: "仕事と介護の両立が難しくなった",
-      f_endOfLife: "natural",
-      f_reportFrequency: "daily",
-      f_priority: "absoluteSafety",
-      f_requests: "前の施設では連絡が遅かった",
+      v_applicantName: "山田 太郎",
+      v_contact: "090-0000-0000",
+      v_relation: "childNear",
+      v_visitFrequency: "weekly",
+      v_familyConsult: "agreed",
+      v_careLevel: "3", // ご家族は要介護1と思っている（資料では要介護3）
+      v_mobility: "walk", // 転倒の心配はないと思っている（資料では転倒2回）
+      v_eating: "normal",
+      v_toilet: "independent",
+      v_cognition: "clear",
+      v_behaviors: ["calm"],
+      v_caregiver: "applicant",
+      v_reasons: ["exhausted", "other"],
+      v_reasons_other: "仕事と介護の両立が難しくなった",
+      v_selfConsent: "agreed",
+      v_pastServices: "前の施設では連絡が遅かった",
+      v_regularContact: "daily", // 施設は月1回 → 大きなずれ
+      v_adhocContact: "special",
+      v_safetyBalance: "prevention",
+      v_familyRole: "partial",
+      v_endOfLife: "naturalHere",
       unknownKey: "捨てられる",
     };
+    // 「その他」を選んだら内容が必要
+    expect((await survey.POST(req(null, { answers: { ...answers, v_reasons_other: "" } }), params({ token }))).status).toBe(400);
     expect((await survey.POST(req(null, { answers }), params({ token }))).status).toBe(200);
     expect((await survey.POST(req(null, { answers }), params({ token }))).status).toBe(409);
 
@@ -193,9 +203,12 @@ describe("入居判定の通しの流れ", () => {
     const result = j.body.judgment.result;
     expect(result.grade).toBe("B");
     const gapIds = result.gaps.map((g: { questionId: string }) => g.questionId);
-    expect(gapIds).toEqual(expect.arrayContaining(["f_careLevel", "f_priority", "f_reportFrequency"]));
-    expect(result.gaps.find((g: { questionId: string }) => g.questionId === "f_careLevel")).toMatchObject({ kind: "perception", level: "大" });
-    expect(result.wishes).toContain("お申込み：山田 太郎（子）・連絡先：090-0000-0000");
+    expect(gapIds).toEqual(expect.arrayContaining(["v_careLevel", "v_mobility", "v_safetyBalance", "v_regularContact"]));
+    expect(result.gaps.find((g: { questionId: string }) => g.questionId === "v_careLevel")).toMatchObject({ kind: "perception", level: "大" });
+    expect(result.gaps.find((g: { questionId: string }) => g.questionId === "v_regularContact")).toMatchObject({ level: "大" });
+    expect(result.reasons.some((r: { text: string }) => r.text.startsWith("ご家族の連絡の希望が、施設の連絡体制と大きく違う"))).toBe(true);
+    expect(result.wishes).toContain("お申込み：山田 太郎（実子（ご本人と同居、または近くに住んでいる））・連絡先：090-0000-0000");
+    expect(result.wishes).toContain("入居のきっかけ：自宅での介護を続けてきたが、家族の体力・仕事面で限界を感じたため、その他：仕事と介護の両立が難しくなった");
     expect(result.documents.map((d: { kind: string }) => d.kind)).toEqual(expect.arrayContaining(["fall-consent", "special-clauses"]));
     expect(j.body.judgment.settingsVersion).toBe(1);
     expect(j.body.judgment.pastExperienceSummary).toContain("連絡が遅かった");
@@ -212,14 +225,41 @@ describe("入居判定の通しの流れ", () => {
     expect(sim.body.rows[0]).toMatchObject({ before: { grade: "B" }, after: { grade: "D" } });
   });
 
-  it("医療的ケアがあると急変時の設問が追加される", async () => {
+  it("V2 では急変時の医療を看取りの設問（問19）で聞くため、医療的ケアがあっても設問は同じ", async () => {
     const id = await newResident();
     const p = { careLevel: 7, medical: { gastrostomy: true }, physical: { mobility: "bedridden" } };
     await resident.PATCH(req("staff-a", { profile: p }, "PATCH"), params({ id }));
     const link = await json(await surveyLink.POST(req("staff-a", {}), params({ id })));
     const token = link.body.url.split("/survey/")[1];
     const sv = await json(await survey.GET(req(null), params({ token })));
-    expect(sv.body.questions.map((q: { id: string }) => q.id)).toContain("q6_emergency");
+    const ids = sv.body.questions.map((q: { id: string }) => q.id);
+    expect(ids).toContain("v_endOfLife");
+    expect(ids).not.toContain("q6_emergency");
+  });
+
+  it("自由記述から所見を抜き書きしてスコアに入れ、スタッフが外すと次の判定から除く", async () => {
+    const id = await newResident();
+    await resident.PATCH(
+      req("staff-a", { profile: { careLevel: 3 }, priorFacilityNotes: "家族は前の施設の対応が悪くて信用できないと話していた。" }, "PATCH"),
+      params({ id }),
+    );
+    const first = await json(await judgeRoute.POST(req("staff-a", {}), params({ id })));
+    const factors = first.body.judgment.result.relation.factors as { source: string; text: string }[];
+    expect(factors.filter((f) => f.source === "自由記述")).toHaveLength(1);
+    const detail = await json(await resident.GET(req("staff-a"), params({ id })));
+    const analysis = detail.body.resident.textAnalysis;
+    expect(analysis.findings[0]).toMatchObject({ kind: "blame", source: "前施設・ケアマネからの申し送り" });
+
+    const key = `${analysis.findings[0].kind}:${analysis.findings[0].quote.slice(0, 60)}`;
+    expect((await textFindings.POST(req("staff-a", { key: "nope", dismissed: true }), params({ id }))).status).toBe(404);
+    expect((await textFindings.POST(req("staff-a", { key, dismissed: true }), params({ id }))).status).toBe(200);
+    const second = await json(await judgeRoute.POST(req("staff-a", {}), params({ id })));
+    expect(second.body.judgment.result.relation.factors.some((f: { source: string }) => f.source === "自由記述")).toBe(false);
+    // 文章が変わらなければ解析し直さず、外したことを覚えている
+    const again = await json(await resident.GET(req("staff-a"), params({ id })));
+    expect(again.body.resident.textAnalysis.dismissed).toEqual([key]);
+    // ほかの施設のスタッフは触れない
+    expect((await textFindings.POST(req("staff-b", { key, dismissed: false }), params({ id }))).status).toBe(404);
   });
 
   it("発行し直すと古いURLは使えない・期限切れは 410", async () => {

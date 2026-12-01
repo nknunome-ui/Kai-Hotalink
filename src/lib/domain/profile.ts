@@ -3,14 +3,15 @@ import {
   ACUTE_RISK_IDS,
   BEHAVIOR_IDS,
   CARE_LEVEL_LABELS,
-  DEMENTIA_LABELS,
+  INDEPENDENCE_LABELS,
   MOBILITY_LABELS,
   PROFILE_FIELDS,
   emptyProfile,
+  LEGACY_DEMENTIA_TO_INDEPENDENCE,
   type AcuteRiskId,
   type BehaviorId,
   type CareLevel,
-  type DementiaLevel,
+  type IndependenceLevel,
   type Evidence,
   type Mobility,
   type ProfileField,
@@ -46,15 +47,23 @@ export function normalizeProfile(input: unknown): ResidentProfile {
       fallsLastYear: intIn(ph.fallsLastYear, 0, 99, 0),
     },
     cognition: {
-      dementiaLevel: intIn(c.dementiaLevel, 0, 4, 0) as DementiaLevel,
+      independence:
+        c.independence !== undefined
+          ? (intIn(c.independence, 0, 7, 0) as IndependenceLevel)
+          : LEGACY_DEMENTIA_TO_INDEPENDENCE[intIn(c.dementiaLevel, 0, 4, 0)],
       ...(Object.fromEntries(BEHAVIOR_IDS.map((id) => [id, bool(c[id])])) as Record<BehaviorId, boolean>),
+      // 以前の「見守り・付き添いの要求」は「ナースコール頻回・見守り要求」にまとめた
+      frequentCalls: bool(c.frequentCalls) || bool(c.attentionDemand),
     },
+    behaviorNote: typeof i.behaviorNote === "string" ? i.behaviorNote.slice(0, 1000) : "",
     risk: Object.fromEntries(ACUTE_RISK_IDS.map((id) => [id, bool(r[id])])) as Record<AcuteRiskId, boolean>,
     summary: typeof i.summary === "string" ? i.summary.slice(0, 4000) : "",
   };
 }
 
 const LEGACY_FIELDS: Record<string, ProfileField> = {
+  dementiaLevel: "independence",
+  attentionDemand: "frequentCalls",
   suction: "suctionOral",
   gastrostomy: "tubeGastric",
   dialysis: "hemodialysis",
@@ -102,8 +111,8 @@ export function fieldText(p: ResidentProfile, f: ProfileField): string {
       return MOBILITY_LABELS[p.physical.mobility];
     case "fallsLastYear":
       return `${p.physical.fallsLastYear}回`;
-    case "dementiaLevel":
-      return DEMENTIA_LABELS[p.cognition.dementiaLevel].replace(/（.*）/, "");
+    case "independence":
+      return INDEPENDENCE_LABELS[p.cognition.independence].replace(/（.*）/, "");
     default:
       if ((BEHAVIOR_IDS as string[]).includes(f)) return YES_NO(p.cognition[f as BehaviorId]);
       if ((ACUTE_RISK_IDS as string[]).includes(f)) return YES_NO(p.risk[f as AcuteRiskId]);

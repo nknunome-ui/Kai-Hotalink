@@ -1,5 +1,16 @@
 import { normalizeCapabilities, normalizeCapacities } from "./medical";
-import type { Accept, Acceptance, FacilitySettings, PresetId, Thresholds, Weights } from "./types";
+import {
+  ADHOC_CONTACTS,
+  BEHAVIOR_IDS,
+  REGULAR_CONTACTS,
+  type Accept,
+  type Acceptance,
+  type BehaviorId,
+  type FacilitySettings,
+  type PresetId,
+  type Thresholds,
+  type Weights,
+} from "./types";
 
 export const PRESETS: Record<
   PresetId,
@@ -49,6 +60,36 @@ function levelsOf(v: unknown, size: number, legacyMax: unknown): Record<number, 
   return levelsUpTo(size, Number.isFinite(max) ? max : size);
 }
 
+const allBehaviors = (a: Accept) => Object.fromEntries(BEHAVIOR_IDS.map((id) => [id, a])) as Record<BehaviorId, Accept>;
+
+/**
+ * 自立度ごとの受け入れを読む。以前の「認知症の程度」（0〜4 の5段階: dementiaLevels / maxDementiaLevel）で
+ * 保存された設定は、対応する自立度に読み替える。
+ */
+function independenceOf(a: Record<string, unknown>): Acceptance["independenceLevels"] {
+  if (a.independenceLevels && typeof a.independenceLevels === "object") {
+    return levelsOf(a.independenceLevels, 7, null) as Acceptance["independenceLevels"];
+  }
+  const old = levelsOf(a.dementiaLevels, 4, a.maxDementiaLevel ?? 3);
+  // 自立度 → 以前の5段階: 自立→なし, Ⅰ・Ⅱa→軽度, Ⅱb・Ⅲa→中等度, Ⅲb・Ⅳ→重度, M→専門医療
+  const toOld = [0, 1, 1, 2, 2, 3, 3, 4];
+  return Object.fromEntries(toOld.map((o, i) => [i, old[o]])) as Acceptance["independenceLevels"];
+}
+
+function behaviorsOf(a: Record<string, unknown>): Acceptance["behaviors"] {
+  const m = (a.behaviors && typeof a.behaviors === "object" ? a.behaviors : {}) as Record<string, unknown>;
+  const out = allBehaviors("yes");
+  for (const id of BEHAVIOR_IDS) out[id] = acceptOf(m[id], "yes");
+  // 以前の形: 徘徊・暴言暴力だけ受け入れの可否があった
+  if (!a.behaviors) {
+    out.wandering = acceptOf(a.acceptsWandering, "yes");
+    out.aggression = acceptOf(a.acceptsAggression, "no");
+  }
+  return out;
+}
+
+const pickValue = <T extends string>(list: readonly { value: T }[], v: unknown): T | undefined => list.find((x) => x.value === v)?.value;
+
 export function defaultAcceptance(): Acceptance {
   // よくある有料老人ホーム（看護師は日中のみ）を想定した初期値
   const medical = normalizeCapabilities({
@@ -77,11 +118,11 @@ export function defaultAcceptance(): Acceptance {
     capacity: {},
     careLevels: levelsUpTo(7, 7) as Acceptance["careLevels"],
     acceptsBedridden: "yes",
-    dementiaLevels: levelsUpTo(4, 3) as Acceptance["dementiaLevels"],
-    acceptsWandering: "yes",
-    acceptsAggression: "no",
-    contactsMinorChanges: false,
-    routineReport: true,
+    // 自立〜Ⅳ を受け入れ、M（専門医療が必要）は受け入れない
+    independenceLevels: levelsUpTo(7, 6) as Acceptance["independenceLevels"],
+    behaviors: { ...allBehaviors("yes"), aggression: "no" },
+    regularContact: "monthly",
+    adhocContact: "moderate",
   };
 }
 
@@ -145,17 +186,17 @@ export function sanitizeSettings(s: FacilitySettings): FacilitySettings | null {
 export function sanitizeAcceptance(a: Record<string, unknown>): Acceptance {
   const b = (v: unknown) => v === true;
   const legacy = !a.medical || typeof a.medical !== "object";
-  const staffing = (["24h", "day", "none"] as const).find((x) => x === a.nurseStaffing);
+  const staffing = (["24h", "day", "fiveDays", "weekdays", "none"] as const).find((x) => x === a.nurseStaffing);
   return {
     nurseStaffing: staffing ?? (legacy ? (a.nightNurse === true ? "24h" : "day") : "day"),
     medical: normalizeCapabilities(legacy ? null : a.medical, a),
     capacity: normalizeCapacities(a.capacity),
     careLevels: levelsOf(a.careLevels, 7, a.maxCareLevel) as Acceptance["careLevels"],
     acceptsBedridden: acceptOf(a.acceptsBedridden, "no"),
-    dementiaLevels: levelsOf(a.dementiaLevels, 4, a.maxDementiaLevel) as Acceptance["dementiaLevels"],
-    acceptsWandering: acceptOf(a.acceptsWandering, "no"),
-    acceptsAggression: acceptOf(a.acceptsAggression, "no"),
-    contactsMinorChanges: b(a.contactsMinorChanges),
-    routineReport: b(a.routineReport),
+    independenceLevels: independenceOf(a),
+    behaviors: behaviorsOf(a),
+    // 以前の形: 「月1回程度の定期報告」「小さな変化でも連絡」の有無だけがあった
+    regularContact: pickValue(REGULAR_CONTACTS, a.regularContact) ?? (b(a.routineReport) ? "monthly" : "none"),
+    adhocContact: pickValue(ADHOC_CONTACTS, a.adhocContact) ?? (b(a.contactsMinorChanges) ? "minor" : "moderate"),
   };
 }

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { judge, knockouts, categoryScores, filterGaps } from "./judge";
 import { defaultSettings, PRESETS, validateSettings } from "./presets";
-import { buildSurvey, surveyByIds, validateAnswers } from "./survey";
+import { buildSurveyV1, surveyByIds, validateAnswers } from "./survey";
+import { emptyInterview } from "./interview";
 import { emptyProfile, type ResidentProfile } from "./types";
 
 function profile(patch: (p: ResidentProfile) => void): ResidentProfile {
@@ -94,7 +95,7 @@ describe("項目スコアと ABCDE", () => {
 
   it("プリセットで重みを変えると判定が変わる", () => {
     const p = profile((p) => {
-      p.cognition.dementiaLevel = 3;
+      p.cognition.independence = 3;
       p.cognition.wandering = true;
       p.physical.mobility = "full";
     });
@@ -160,9 +161,10 @@ describe("期待値のずれ", () => {
 
 describe("アンケート", () => {
   it("医療的ケアがあると急変時の設問を追加（動的生成）", () => {
-    expect(buildSurvey(emptyProfile()).some((q) => q.id === "q6_emergency")).toBe(false);
+    // 2026年11月版のアンケート（すでに送った URL の表示に使う）
+    expect(buildSurveyV1(emptyProfile()).some((q) => q.id === "q6_emergency")).toBe(false);
     const p = profile((p) => (p.medical.tubeGastric = "day"));
-    expect(buildSurvey(p).some((q) => q.id === "q6_emergency")).toBe(true);
+    expect(buildSurveyV1(p).some((q) => q.id === "q6_emergency")).toBe(true);
   });
 
   it("以前のアンケート: 必須未回答・不正な値・選択数超過を弾く", () => {
@@ -201,7 +203,7 @@ describe("認知・行動の症状と、急変・事故のリスク", () => {
     expect(categoryScores(p).cognition).toBe(7);
     const r = judge({ residentName: "", profile: p, settings: settings(), answers: null });
     expect(r.reasons.find((x) => x.category === "cognition")?.text).toBe(
-      "認知・行動面の対応が必要（被害妄想・物盗られ妄想、異食・自傷・危険行為、セクハラ（性的な言動））",
+      "認知・行動面の対応が必要（被害妄想・物盗られ妄想、自己抜去・異食などの危険行為、セクハラ（性的な言動））",
     );
   });
 
@@ -217,5 +219,106 @@ describe("認知・行動の症状と、急変・事故のリスク", () => {
     );
     expect(r.documents.map((d) => d.kind)).toContain("emergency-policy");
     expect(categoryScores(p).medical).toBe(2);
+  });
+});
+
+describe("V2: 看護師の配置・行動ごとの受け入れ・本人の納得度", () => {
+  it("看護師が平日のみの施設では、毎日の処置が必要なケアは C（看護師のいない日の対応を検討）", () => {
+    const s = settings();
+    s.acceptance.nurseStaffing = "weekdays";
+    s.acceptance.medical.insulin = "both";
+    const p = profile((p) => (p.medical.insulin = "day"));
+    const r = judge({ residentName: "", profile: p, settings: s, answers: null });
+    expect(r.grade).toBe("C");
+    expect(r.reasons[0]).toMatchObject({ impact: "review", text: "看護師がいない日（土日など）にもインスリン注射が必要" });
+    s.acceptance.nurseStaffing = "day";
+    expect(judge({ residentName: "", profile: p, settings: s, answers: null }).grade).not.toBe("C");
+  });
+
+  it("症状ごとに受け入れの可否を決められ、面談の B-2 で分かった症状も判定に入る", () => {
+    const s = settings();
+    s.acceptance.behaviors.sexualHarassment = "no";
+    const p = emptyProfile();
+    expect(judge({ residentName: "", profile: p, settings: s, answers: null }).grade).toBe("A");
+    const r = judge({
+      residentName: "",
+      profile: p,
+      settings: s,
+      answers: null,
+      interview: { ...emptyInterview(), bpsd: ["sexualHarassment"], recordedAt: "", recordedBy: "" },
+    });
+    expect(r.grade).toBe("D");
+    expect(r.reasons[0].text).toBe("セクハラ（性的な言動）への対応が難しい");
+  });
+
+  it("自立度の受け入れ範囲（M は初期設定で受け入れない）", () => {
+    const p = profile((p) => (p.cognition.independence = 7));
+    expect(knockouts(p, settings().acceptance)[0].text).toBe("認知症高齢者の日常生活自立度（M）が受け入れ範囲外");
+    p.cognition.independence = 6;
+    expect(knockouts(p, settings().acceptance)).toHaveLength(0);
+  });
+
+  it("ご本人が入居に納得していなければ A にはしない", () => {
+    const r = judge({
+      residentName: "",
+      profile: emptyProfile(),
+      settings: settings(),
+      answers: null,
+      interview: { ...emptyInterview(), consent: "notAgreed", recordedAt: "", recordedBy: "" },
+    });
+    expect(r.grade).toBe("B");
+    expect(r.reasons.some((x) => x.text.startsWith("ご本人が入居に納得していない"))).toBe(true);
+  });
+});
+
+describe("V2 アンケートの照合", () => {
+  const base = { v_applicantName: "山田", v_contact: "090", v_relation: "childNear" };
+  const run = (p: ResidentProfile, answers: Record<string, string | string[]>, mutate?: (s: ReturnType<typeof settings>) => void) => {
+    const s = settings();
+    mutate?.(s);
+    return judge({ residentName: "", profile: p, settings: s, answers: { ...base, ...answers } });
+  };
+
+  it("「穏やか」と答えたのに資料に症状があれば、ずれ「大」。会う頻度が少ないとさらに重く見る", () => {
+    const p = profile((p) => (p.cognition.delusion = true));
+    const calm = run(p, { v_behaviors: ["calm"] }).gaps.find((g) => g.questionId === "v_behaviors")!;
+    expect(calm).toMatchObject({ level: "大", kind: "perception" });
+    expect(calm.explain).toContain("被害妄想・物盗られ妄想");
+    const rare = run(p, { v_behaviors: ["calm"], v_visitFrequency: "rarely" }).gaps.find((g) => g.questionId === "v_behaviors")!;
+    expect(rare.magnitude).toBeGreaterThan(calm.magnitude);
+    expect(rare.explain).toContain("以前の元気な姿");
+    // 挙げてくれていればずれにしない
+    expect(run(p, { v_behaviors: ["stolen"] }).gaps.some((g) => g.questionId === "v_behaviors")).toBe(false);
+  });
+
+  it("連絡の希望と施設の連絡体制を段階の差で比べる（2段階以上で大・A は B に）", () => {
+    const p = emptyProfile();
+    const weekly = run(p, { v_regularContact: "weekly" }); // 施設は月1回 → 1段階
+    expect(weekly.gaps.find((g) => g.questionId === "v_regularContact")?.level).toBe("中");
+    expect(weekly.grade).toBe("A");
+    const daily = run(p, { v_regularContact: "daily" });
+    expect(daily.gaps.find((g) => g.questionId === "v_regularContact")?.level).toBe("大");
+    expect(daily.grade).toBe("B");
+    // 施設が毎日連絡する体制なら、ずれはない
+    expect(run(p, { v_regularContact: "daily" }, (s) => (s.acceptance.regularContact = "daily")).gaps).toHaveLength(0);
+    expect(run(p, { v_adhocContact: "anytime" }).relation!.factors.map((f) => f.text)).toEqual(
+      expect.arrayContaining(["夜間・早朝でも、少しの変化で即座に電話してほしいと希望している", "連絡の希望が、施設の連絡体制より2段階以上細かい"]),
+    );
+  });
+
+  it("面談で同じことを記録していれば、アンケートの加点は二重に数えない", () => {
+    const answers = { v_familyConsult: "costPending" };
+    const noInterview = run(emptyProfile(), answers).relation!;
+    expect(noInterview.factors.some((f) => f.text.startsWith("費用の分担"))).toBe(true);
+    const s = settings();
+    const withInterview = judge({
+      residentName: "",
+      profile: emptyProfile(),
+      settings: s,
+      answers: { ...base, ...answers },
+      interview: { ...emptyInterview(), familyRelations: ["money"], recordedAt: "", recordedBy: "" },
+    }).relation!;
+    expect(withInterview.factors.some((f) => f.text.startsWith("費用の分担"))).toBe(false);
+    expect(withInterview.factors.some((f) => f.text.startsWith("A-4"))).toBe(true);
   });
 });
