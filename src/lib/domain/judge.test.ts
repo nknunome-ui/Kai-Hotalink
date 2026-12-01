@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { judge, knockouts, categoryScores, filterGaps } from "./judge";
 import { defaultSettings, PRESETS, validateSettings } from "./presets";
 import { buildSurvey, surveyByIds, validateAnswers } from "./survey";
+import { emptyInterview } from "./interview";
 import { emptyProfile, type ResidentProfile } from "./types";
 
 function profile(patch: (p: ResidentProfile) => void): ResidentProfile {
@@ -94,7 +95,7 @@ describe("項目スコアと ABCDE", () => {
 
   it("プリセットで重みを変えると判定が変わる", () => {
     const p = profile((p) => {
-      p.cognition.dementiaLevel = 3;
+      p.cognition.independence = 3;
       p.cognition.wandering = true;
       p.physical.mobility = "full";
     });
@@ -201,7 +202,7 @@ describe("認知・行動の症状と、急変・事故のリスク", () => {
     expect(categoryScores(p).cognition).toBe(7);
     const r = judge({ residentName: "", profile: p, settings: settings(), answers: null });
     expect(r.reasons.find((x) => x.category === "cognition")?.text).toBe(
-      "認知・行動面の対応が必要（被害妄想・物盗られ妄想、異食・自傷・危険行為、セクハラ（性的な言動））",
+      "認知・行動面の対応が必要（被害妄想・物盗られ妄想、自己抜去・異食などの危険行為、セクハラ（性的な言動））",
     );
   });
 
@@ -217,5 +218,54 @@ describe("認知・行動の症状と、急変・事故のリスク", () => {
     );
     expect(r.documents.map((d) => d.kind)).toContain("emergency-policy");
     expect(categoryScores(p).medical).toBe(2);
+  });
+});
+
+describe("V2: 看護師の配置・行動ごとの受け入れ・本人の納得度", () => {
+  it("看護師が平日のみの施設では、毎日の処置が必要なケアは C（看護師のいない日の対応を検討）", () => {
+    const s = settings();
+    s.acceptance.nurseStaffing = "weekdays";
+    s.acceptance.medical.insulin = "both";
+    const p = profile((p) => (p.medical.insulin = "day"));
+    const r = judge({ residentName: "", profile: p, settings: s, answers: null });
+    expect(r.grade).toBe("C");
+    expect(r.reasons[0]).toMatchObject({ impact: "review", text: "看護師がいない日（土日など）にもインスリン注射が必要" });
+    s.acceptance.nurseStaffing = "day";
+    expect(judge({ residentName: "", profile: p, settings: s, answers: null }).grade).not.toBe("C");
+  });
+
+  it("症状ごとに受け入れの可否を決められ、面談の B-2 で分かった症状も判定に入る", () => {
+    const s = settings();
+    s.acceptance.behaviors.sexualHarassment = "no";
+    const p = emptyProfile();
+    expect(judge({ residentName: "", profile: p, settings: s, answers: null }).grade).toBe("A");
+    const r = judge({
+      residentName: "",
+      profile: p,
+      settings: s,
+      answers: null,
+      interview: { ...emptyInterview(), bpsd: ["sexualHarassment"], recordedAt: "", recordedBy: "" },
+    });
+    expect(r.grade).toBe("D");
+    expect(r.reasons[0].text).toBe("セクハラ（性的な言動）への対応が難しい");
+  });
+
+  it("自立度の受け入れ範囲（M は初期設定で受け入れない）", () => {
+    const p = profile((p) => (p.cognition.independence = 7));
+    expect(knockouts(p, settings().acceptance)[0].text).toBe("認知症高齢者の日常生活自立度（M）が受け入れ範囲外");
+    p.cognition.independence = 6;
+    expect(knockouts(p, settings().acceptance)).toHaveLength(0);
+  });
+
+  it("ご本人が入居に納得していなければ A にはしない", () => {
+    const r = judge({
+      residentName: "",
+      profile: emptyProfile(),
+      settings: settings(),
+      answers: null,
+      interview: { ...emptyInterview(), consent: "notAgreed", recordedAt: "", recordedBy: "" },
+    });
+    expect(r.grade).toBe("B");
+    expect(r.reasons.some((x) => x.text.startsWith("ご本人が入居に納得していない"))).toBe(true);
   });
 });

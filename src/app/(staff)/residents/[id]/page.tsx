@@ -7,11 +7,11 @@ import { JudgmentReport, JudgmentSummary } from "@/components/JudgmentPanel";
 import { ProfileForm } from "@/components/ProfileForm";
 import { SurveySheetButton } from "@/components/SurveySheet";
 import { SurveyQr } from "@/components/SurveyQr";
-import { Button, Check, Field, Notice, Step, StepBadge, Textarea, cx } from "@/components/ui";
+import { Button, Check, Field, Input, Notice, Step, StepBadge, Textarea, cx } from "@/components/ui";
 import { useAuth } from "@/lib/client/auth";
 import { clientStorage, storageErrorMessage } from "@/lib/client/firebase";
 import {
-  ACUTE_RISKS,
+  CONSENTS,
   ATTITUDES,
   BPSD_ITEMS,
   DEMAND_LEVELS,
@@ -23,7 +23,7 @@ import {
 import { STEP_LABELS, progressOf, type Progress, type StepKey } from "@/lib/domain/progress";
 import type { JudgmentRecord, Resident } from "@/lib/domain/records";
 import { labelOf, type SurveyQuestion } from "@/lib/domain/survey";
-import { emptyProfile, type ResidentProfile } from "@/lib/domain/types";
+import { BEHAVIORS, emptyProfile, type ResidentProfile } from "@/lib/domain/types";
 
 interface Detail {
   resident: Resident;
@@ -374,7 +374,11 @@ type InterviewDraft = ReturnType<typeof emptyInterview>;
 function InterviewStep({ resident, progress, onChange }: { resident: Resident; progress: Progress; onChange: () => void }) {
   const { api } = useAuth();
   const [draft, setDraft] = useState<InterviewDraft>(() => {
-    if (!resident.interview) return emptyInterview();
+    // はじめての記録では、状態の確認（2）でチェックした症状を B-2 に入れておく
+    if (!resident.interview) {
+      const bpsd = resident.profile ? BEHAVIORS.filter((b) => resident.profile!.cognition[b.id]).map((b) => b.id) : [];
+      return { ...emptyInterview(), bpsd };
+    }
     const { recordedAt: _a, recordedBy: _b, ...rest } = resident.interview;
     void _a;
     void _b;
@@ -446,18 +450,33 @@ function InterviewStep({ resident, progress, onChange }: { resident: Resident; p
 
       <h3 className="mt-7 mb-3 text-[16px] font-bold">B. ご本人の状態</h3>
       <div className="space-y-5">
-        <Question label="B-2. BPSD（周辺症状）" note="当てはまるものをすべて。なければ空のまま">
+        <Question label="B-2. BPSD（周辺症状）" note="当てはまるものをすべて。2 の「状態の確認」でチェックした症状は最初から入っています">
           <div className="grid gap-x-6 sm:grid-cols-2">
             {BPSD_ITEMS.map((o) => (
               <Check key={o.value} label={o.label} checked={draft.bpsd.includes(o.value)} onChange={() => set({ bpsd: toggle(draft.bpsd, o.value) })} />
             ))}
           </div>
+          <Textarea
+            rows={2}
+            className="mt-2"
+            aria-label="B-2 その他の症状"
+            placeholder="その他（帰宅願望、収集癖、飲酒・喫煙への執着、自傷など）"
+            value={draft.bpsdNote}
+            onChange={(e) => set({ bpsdNote: e.target.value })}
+          />
         </Question>
-        <Question label="B-3. 急変・事故のリスク">
-          <Choice options={ACUTE_RISKS} value={draft.acuteRisk} onChange={(v) => set({ acuteRisk: v })} />
+        <Question label="B-3. ご本人の入居への納得度">
+          <Choice options={CONSENTS} value={draft.consent} onChange={(v) => set({ consent: v })} />
+          <Input
+            className="mt-2"
+            aria-label="B-3 補足"
+            placeholder="補足（ご本人の言葉など）"
+            value={draft.consentNote}
+            onChange={(e) => set({ consentNote: e.target.value })}
+          />
         </Question>
       </div>
-      <p className="mt-3 text-[12px] text-mute">要介護度・認知症の程度は、2 の「状態の確認」で入力します。</p>
+      <p className="mt-3 text-[12px] text-mute">要介護度・日常生活自立度・急変・事故のリスクは、2 の「状態の確認」で入力します。</p>
 
       {error && <div className="mt-4"><Notice tone="alert">{error}</Notice></div>}
       <Button className="mt-5" onClick={save} busy={busy}>

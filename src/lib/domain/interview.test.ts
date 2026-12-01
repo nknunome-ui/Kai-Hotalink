@@ -29,6 +29,9 @@ describe("家族面談の記録", () => {
       familyRelation: null,
       staffConcern: null,
       bpsd: ["wandering", "uncleanBehavior"],
+      bpsdNote: "",
+      consent: null,
+      consentNote: "",
       acuteRisk: "high",
     });
     expect(normalizeInterview({ staffConcern: "4" }).staffConcern).toBe(4);

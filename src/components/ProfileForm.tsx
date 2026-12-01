@@ -6,10 +6,11 @@ import {
   ACUTE_RISK_ITEMS,
   BEHAVIORS,
   CARE_LEVEL_LABELS,
-  DEMENTIA_LABELS,
+  INDEPENDENCE_HINTS,
+  INDEPENDENCE_LABELS,
   MOBILITY_LABELS,
   type CareLevel,
-  type DementiaLevel,
+  type IndependenceLevel,
   type Evidence,
   type Mobility,
   type ProfileField,
@@ -133,16 +134,16 @@ export function ProfileForm({
 
       <fieldset>
         <legend className="mb-2 text-[15px] font-bold">認知・行動</legend>
-        <Field label="認知症の程度" note={note("dementiaLevel")}>
+        <Field label="認知症高齢者の日常生活自立度" note={note("independence")}>
           <Select
-            value={value.cognition.dementiaLevel}
+            value={value.cognition.independence}
             onChange={(e) =>
-              set({ cognition: { ...value.cognition, dementiaLevel: Number(e.target.value) as DementiaLevel } })
+              set({ cognition: { ...value.cognition, independence: Number(e.target.value) as IndependenceLevel } })
             }
           >
-            {Object.entries(DEMENTIA_LABELS).map(([k, l]) => (
+            {Object.entries(INDEPENDENCE_LABELS).map(([k, l]) => (
               <option key={k} value={k}>
-                {l}
+                {l}：{INDEPENDENCE_HINTS[Number(k) as IndependenceLevel]}
               </option>
             ))}
           </Select>
@@ -158,6 +159,11 @@ export function ProfileForm({
               note={note(b.id)}
             />
           ))}
+        </div>
+        <div className="mt-3">
+          <Field label="その他の症状・行動" hint="一覧にないもの（帰宅願望、収集癖、飲酒・喫煙への執着など）">
+            <Textarea rows={2} value={value.behaviorNote} onChange={(e) => set({ behaviorNote: e.target.value })} />
+          </Field>
         </div>
       </fieldset>
 

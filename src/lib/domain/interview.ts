@@ -1,7 +1,7 @@
 // 家族面談・見学・相談のときに、スタッフが入力する記録（面談時入力フォームの A・B 項目）。
 // A はご家族の言動・態度、B はご本人の状態。点数付けは判定の段階で行う。
 import { neededItems } from "./medical";
-import { ACUTE_RISK_ITEMS, BEHAVIORS, type ResidentProfile } from "./types";
+import { ACUTE_RISK_ITEMS, BEHAVIORS, type BehaviorId, type ResidentProfile } from "./types";
 
 /** A-1. 面談時の態度・言葉遣い（複数選択） */
 export const ATTITUDES = [
@@ -37,16 +37,21 @@ export const FAMILY_RELATIONS = [
 ] as const;
 export type FamilyRelation = (typeof FAMILY_RELATIONS)[number]["value"];
 
-/** B-2. BPSD（周辺症状）（複数選択。「とくになし」は空の配列） */
-export const BPSD_ITEMS = [
-  { value: "aggression", label: "暴言・暴力" },
-  { value: "wandering", label: "徘徊" },
-  { value: "careRefusal", label: "介護拒否" },
-  { value: "uncleanBehavior", label: "不潔行為" },
-] as const;
-export type Bpsd = (typeof BPSD_ITEMS)[number]["value"];
+/** B-2. BPSD（周辺症状）: 状態の確認（ステップ2）と同じ一覧（複数選択。「とくになし」は空の配列） */
+export const BPSD_ITEMS = BEHAVIORS.map((b) => ({ value: b.id, label: b.label }));
+export type Bpsd = BehaviorId;
 
-/** B-3. 急変・事故リスク（単一選択） */
+/** B-3. ご本人の入居への納得度（単一選択） */
+export const CONSENTS = [
+  { value: "agreed", label: "納得している" },
+  { value: "somewhat", label: "なんとなく納得している" },
+  { value: "willExplain", label: "入居までに説明する（まだ伝えていない）" },
+  { value: "notAgreed", label: "納得していない（入居を拒んでいる）" },
+  { value: "cannotConfirm", label: "認知症などのため確認が難しい" },
+] as const;
+export type Consent = (typeof CONSENTS)[number]["value"];
+
+/** 以前の B-3. 急変・事故リスク（単一選択）。いまは状態の確認（ステップ2）で入力する。以前の記録を読むために残す */
 export const ACUTE_RISKS = [
   { value: "high", label: "高（頻繁な転倒・誤嚥・発熱あり）" },
   { value: "medium", label: "中（時々あり）" },
@@ -62,6 +67,12 @@ export interface Interview {
   /** A-5. 相談員の所感 1（安全そう）〜 5（かなり要注意） */
   staffConcern: 1 | 2 | 3 | 4 | 5 | null;
   bpsd: Bpsd[];
+  /** B-2 の一覧にない症状（自由記述） */
+  bpsdNote: string;
+  /** B-3. ご本人の入居への納得度 */
+  consent: Consent | null;
+  consentNote: string;
+  /** 以前の記録の B-3（急変・事故リスク）。いまの画面では入力しない */
   acuteRisk: AcuteRisk | null;
   recordedAt: string;
   recordedBy: string;
@@ -75,10 +86,14 @@ export function emptyInterview(): Omit<Interview, "recordedAt" | "recordedBy"> {
     familyRelation: null,
     staffConcern: null,
     bpsd: [],
+    bpsdNote: "",
+    consent: null,
+    consentNote: "",
     acuteRisk: null,
   };
 }
 
+const str = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
 const pick = <T extends string>(options: readonly { value: T }[], v: unknown): T | null =>
   options.some((o) => o.value === v) ? (v as T) : null;
 const pickMany = <T extends string>(options: readonly { value: T }[], v: unknown): T[] =>
@@ -95,6 +110,9 @@ export function normalizeInterview(input: unknown): Omit<Interview, "recordedAt"
     familyRelation: pick(FAMILY_RELATIONS, i.familyRelation),
     staffConcern: Number.isInteger(concern) && concern >= 1 && concern <= 5 ? (concern as Interview["staffConcern"]) : null,
     bpsd: pickMany(BPSD_ITEMS, i.bpsd),
+    bpsdNote: str(i.bpsdNote, 1000),
+    consent: pick(CONSENTS, i.consent),
+    consentNote: str(i.consentNote, 1000),
     acuteRisk: pick(ACUTE_RISKS, i.acuteRisk),
   };
 }

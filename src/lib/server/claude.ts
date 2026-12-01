@@ -12,6 +12,7 @@ import {
   emptyProfile,
   type AcuteRiskId,
   type BehaviorId,
+  type IndependenceLevel,
   type Evidence,
   type ProfileField,
   type ResidentProfile,
@@ -49,7 +50,7 @@ export interface ExtractionResult {
 const PROFILE_SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["age", "careLevel", "medical", "physical", "cognition", "risk", "summary", "uncertain", "evidence"],
+  required: ["age", "careLevel", "medical", "physical", "cognition", "risk", "behaviorNote", "summary", "uncertain", "evidence"],
   properties: {
     age: { anyOf: [{ type: "integer" }, { type: "null" }], description: "年齢。不明なら null" },
     careLevel: {
@@ -86,12 +87,12 @@ const PROFILE_SCHEMA = {
     cognition: {
       type: "object",
       additionalProperties: false,
-      required: ["dementiaLevel", ...BEHAVIOR_IDS],
+      required: ["independence", ...BEHAVIOR_IDS],
       properties: {
-        dementiaLevel: {
+        independence: {
           type: "integer",
-          enum: [0, 1, 2, 3, 4],
-          description: "認知症高齢者の日常生活自立度から: 0=なし/自立, 1=I〜IIa, 2=IIb〜IIIa, 3=IIIb〜IV, 4=M",
+          enum: [0, 1, 2, 3, 4, 5, 6, 7],
+          description: "認知症高齢者の日常生活自立度: 0=自立（認知症なし）, 1=Ⅰ, 2=Ⅱa, 3=Ⅱb, 4=Ⅲa, 5=Ⅲb, 6=Ⅳ, 7=M。資料に自立度の記載がなく症状の記述だけなら、最も近いものを選び uncertain に書く",
         },
         ...Object.fromEntries(BEHAVIORS.map((b) => [b.id, { type: "boolean", description: `${b.label}（${b.hint}）。記載がなければ false` }])),
       },
@@ -104,6 +105,10 @@ const PROFILE_SCHEMA = {
       properties: Object.fromEntries(
         ACUTE_RISK_ITEMS.map((r) => [r.id, { type: "boolean", description: `${r.label}（${r.hint}）。記載がなければ false` }]),
       ),
+    },
+    behaviorNote: {
+      type: "string",
+      description: "cognition の一覧にない認知・行動面の症状（帰宅願望、収集癖、飲酒・喫煙への執着など）を日本語で200字以内。なければ空文字",
     },
     summary: {
       type: "string",
@@ -306,16 +311,19 @@ function mockExtract(notes: string): ExtractionResult {
   else if (has("見守り")) p.physical.mobility = "supervision";
   const falls = notes.match(/転倒[^0-9０-９]{0,6}([0-9０-９]+)\s*回/);
   if (falls) p.physical.fallsLastYear = Number(falls[1].replace(/[０-９]/g, (d) => String("０１２３４５６７８９".indexOf(d))));
-  if (has("認知症")) p.cognition.dementiaLevel = has("重度") ? 3 : has("中等度") ? 2 : 1;
+  const level = notes.match(/自立度\s*(Ⅰ|I|Ⅱa|IIa|Ⅱb|IIb|Ⅲa|IIIa|Ⅲb|IIIb|Ⅳ|IV|M)/);
+  const LEVELS: Record<string, IndependenceLevel> = { Ⅰ: 1, I: 1, Ⅱa: 2, IIa: 2, Ⅱb: 3, IIb: 3, Ⅲa: 4, IIIa: 4, Ⅲb: 5, IIIb: 5, Ⅳ: 6, IV: 6, M: 7 };
+  if (level) p.cognition.independence = LEVELS[level[1]];
+  else if (has("認知症")) p.cognition.independence = has("重度") ? 6 : has("中等度") ? 4 : 2;
   const BEHAVIOR_WORDS: [BehaviorId, string[]][] = [
     ["wandering", ["徘徊"]],
     ["aggression", ["暴言", "暴力"]],
     ["careRefusal", ["拒否"]],
     ["nightDisturbance", ["昼夜逆転", "不穏"]],
+    ["uncleanBehavior", ["弄便", "不潔行為"]],
     ["delusion", ["妄想"]],
-    ["dangerousBehavior", ["異食", "自傷"]],
-    ["frequentCalls", ["ナースコール"]],
-    ["attentionDemand", ["付き添い"]],
+    ["dangerousBehavior", ["異食", "自傷", "自己抜去"]],
+    ["frequentCalls", ["ナースコール", "付き添い"]],
     ["sexualHarassment", ["セクハラ", "性的"]],
     ["interference", ["干渉", "他の入居者", "他入居者"]],
   ];
@@ -333,7 +341,7 @@ function mockExtract(notes: string): ExtractionResult {
     ["careLevel", ["要介護", "要支援"]],
     ["mobility", ["寝たきり", "全介助", "一部介助", "見守り"]],
     ["fallsLastYear", ["転倒"]],
-    ["dementiaLevel", ["認知症"]],
+    ["independence", ["自立度", "認知症"]],
     ...BEHAVIOR_WORDS,
     ...RISK_WORDS,
   ];

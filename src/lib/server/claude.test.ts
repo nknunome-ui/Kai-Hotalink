@@ -36,7 +36,7 @@ describe("extractProfile（Claude）", () => {
           careLevel: 5,
           medical: { suctionOral: "night", insulin: "day", tubeGastric: "none" },
           physical: { mobility: "partial", fallsLastYear: 2 },
-          cognition: { dementiaLevel: 2, wandering: false, aggression: false, careRefusal: false, nightDisturbance: true },
+          cognition: { independence: 2, wandering: false, aggression: false, careRefusal: false, nightDisturbance: true },
           summary: "高血圧",
           uncertain: ["服薬の詳細"],
           evidence: [{ field: "careLevel", quote: "要介護3", source: "主治医意見書.pdf" }],

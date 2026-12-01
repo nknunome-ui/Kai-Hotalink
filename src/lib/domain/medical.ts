@@ -58,13 +58,31 @@ export type MedicalCapability = "no" | "review" | "day" | "both";
 export type MedicalNeeds = Record<MedicalCareId, MedicalNeed>;
 export type MedicalCapabilities = Record<MedicalCareId, MedicalCapability>;
 
-/** 看護師の配置: 24時間常駐 / 日中のみ（夜間はオンコール） / 配置なし */
-export type NurseStaffing = "24h" | "day" | "none";
+/** 看護師の配置: 24時間常駐 / 日中のみ（毎日） / 週5日ほどの日中 / 平日の日中のみ / 配置なし */
+export type NurseStaffing = "24h" | "day" | "fiveDays" | "weekdays" | "none";
 export const NURSE_STAFFING_LABELS: Record<NurseStaffing, string> = {
   "24h": "24時間常駐",
-  day: "日中のみ常駐（夜間はオンコール）",
+  day: "日中のみ（毎日配置）",
+  fiveDays: "週5日ほど・日中のみ",
+  weekdays: "平日の日中のみ",
   none: "配置なし",
 };
+/** 看護師が毎日はいない（土日などに不在の日がある）配置か */
+export const hasNurseGapDays = (s: NurseStaffing) => s === "fiveDays" || s === "weekdays";
+
+/** 毎日の看護処置が必要になる医療的ケア（看護師が不在の日がある施設では、その日の対応を検討する） */
+export const DAILY_NURSING_CARE: MedicalCareId[] = [
+  "suctionOral",
+  "suctionTracheal",
+  "tubeGastric",
+  "tubeEnteric",
+  "tubeNasal",
+  "ivh",
+  "infusion",
+  "insulin",
+  "glucose",
+  "pressureUlcer",
+];
 
 export function emptyNeeds(): MedicalNeeds {
   return Object.fromEntries(MEDICAL_IDS.map((id) => [id, "none"])) as MedicalNeeds;

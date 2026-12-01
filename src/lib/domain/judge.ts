@@ -5,14 +5,18 @@
 
 import type { Interview } from "./interview";
 import { relationRisk } from "./relation";
-import { MEDICAL_CARE, neededItems } from "./medical";
+import { DAILY_NURSING_CARE, hasNurseGapDays, MEDICAL_CARE, neededItems } from "./medical";
 import {
   ACUTE_RISK_ITEMS,
   BEHAVIORS,
   CARE_LEVEL_LABELS,
-  DEMENTIA_LABELS,
+  INDEPENDENCE_LABELS,
+  INDEPENDENCE_POINTS,
+  contactsMinorChanges,
   hasNightNurse,
+  hasRoutineReport,
   type Accept,
+  type BehaviorId,
   MOBILITY_LABELS,
   offersEndOfLife,
   type Acceptance,
@@ -39,6 +43,28 @@ const MOBILITY_POINTS = {
 const cap10 = (n: number) => Math.min(10, n);
 
 // ---------- 足切り ----------
+
+/** 理由の文を、これまでと同じ言い方にしておく症状 */
+const BEHAVIOR_TEXTS: Partial<Record<BehaviorId, { name: string; ko: string; action: string; what: string }>> = {
+  wandering: {
+    name: "徘徊",
+    ko: "徘徊への対応が難しい",
+    action: "見守りや離設を防ぐ体制で対応できるか検討する",
+    what: "見守りや離設を防ぐ体制",
+  },
+  aggression: {
+    name: "暴言・暴力",
+    ko: "暴言・暴力への対応が難しい",
+    action: "主治医と相談して対応方法を確認し、職員の安全も含めて受け入れられるか判断する",
+    what: "主治医と相談した対応方法と、職員の安全",
+  },
+  sexualHarassment: {
+    name: "セクハラ（性的な言動）",
+    ko: "セクハラ（性的な言動）への対応が難しい",
+    action: "同性介助など対応の方法を確認し、職員と他の入居者を守れるか判断する",
+    what: "同性介助などの対応方法と、職員・他の入居者の安全",
+  },
+};
 
 /**
  * 施設の受け入れ範囲と照らし合わせる。
@@ -84,6 +110,19 @@ export function knockouts(p: ResidentProfile, acc: Acceptance): Reason[] {
       }
     }
   }
+  // 看護師が毎日はいない施設: 毎日の看護処置が必要なケアは、看護師のいない日の対応を検討する
+  if (hasNurseGapDays(acc.nurseStaffing)) {
+    const daily = MEDICAL_CARE.filter(
+      (m) => p.medical[m.id] !== "none" && DAILY_NURSING_CARE.includes(m.id) && (acc.medical[m.id] === "both" || acc.medical[m.id] === "day"),
+    ).map((m) => m.label);
+    if (daily.length > 0) {
+      review(
+        "medical",
+        `看護師がいない日（土日など）にも${daily.join("・")}が必要`,
+        `看護師がいない日の${daily.join("・")}の対応（訪問看護・研修を受けた介護職など）`,
+      );
+    }
+  }
   const care = CARE_LEVEL_LABELS[p.careLevel];
   check(
     acc.careLevels[p.careLevel] ?? "yes",
@@ -99,27 +138,21 @@ export function knockouts(p: ResidentProfile, acc: Acceptance): Reason[] {
       ["寝たきり（施設で「検討」にしている状態）", "体位変換・入浴などの介助体制と設備"],
     );
   }
-  const dem = DEMENTIA_LABELS[p.cognition.dementiaLevel].split("（")[0];
+  const lv = INDEPENDENCE_LABELS[p.cognition.independence];
   check(
-    acc.dementiaLevels[p.cognition.dementiaLevel] ?? "yes",
+    acc.independenceLevels[p.cognition.independence] ?? "yes",
     "cognition",
-    ["認知症の程度が受け入れ範囲を超えている", "面談で症状と必要な対応を詳しく確認し、認知症ケアの体制で対応できるか検討する"],
-    [`認知症の程度（${dem}）は、施設で「検討」にしている範囲`, "認知症の症状と、認知症ケアの体制"],
+    [`認知症高齢者の日常生活自立度（${lv}）が受け入れ範囲外`, "面談で症状と必要な対応を詳しく確認し、認知症ケアの体制で対応できるか検討する"],
+    [`認知症高齢者の日常生活自立度（${lv}）は、施設で「検討」にしている範囲`, "認知症の症状と、認知症ケアの体制"],
   );
-  if (p.cognition.wandering) {
+  for (const b of BEHAVIORS) {
+    if (!p.cognition[b.id]) continue;
+    const special = BEHAVIOR_TEXTS[b.id];
     check(
-      acc.acceptsWandering,
+      acc.behaviors[b.id] ?? "yes",
       "cognition",
-      ["徘徊への対応が難しい", "見守りや離設を防ぐ体制で対応できるか検討する"],
-      ["徘徊がある（施設で「検討」にしている状態）", "見守りや離設を防ぐ体制"],
-    );
-  }
-  if (p.cognition.aggression) {
-    check(
-      acc.acceptsAggression,
-      "cognition",
-      ["暴言・暴力への対応が難しい", "主治医と相談して対応方法を確認し、職員の安全も含めて受け入れられるか判断する"],
-      ["暴言・暴力がある（施設で「検討」にしている状態）", "主治医と相談した対応方法と、職員の安全"],
+      [special?.ko ?? `${b.label}への対応が難しい`, special?.action ?? "症状が出る場面と今の対応方法を面談で確認し、職員の体制で対応できるか検討する"],
+      [`${special?.name ?? b.label}がある（施設で「検討」にしている状態）`, special?.what ?? `${b.label}への対応方法と職員の体制`],
     );
   }
   return out;
@@ -132,7 +165,7 @@ export function acuteRisks(p: ResidentProfile) {
 
 // ---------- 項目スコア ----------
 
-export function categoryScores(p: ResidentProfile, unclean = false): Record<Category, number> {
+export function categoryScores(p: ResidentProfile): Record<Category, number> {
   let medical = 0;
   let physicalRisk = 0;
   // 急変・事故のリスクは1項目1点（医療・身体のどちらかに入れる）
@@ -154,7 +187,7 @@ export function categoryScores(p: ResidentProfile, unclean = false): Record<Cate
     physicalRisk;
 
   const c = p.cognition;
-  const cognition = c.dementiaLevel * 2 + BEHAVIORS.reduce((sum, b) => sum + (c[b.id] ? b.points : 0), 0) + (unclean ? 1 : 0);
+  const cognition = INDEPENDENCE_POINTS[c.independence] + BEHAVIORS.reduce((sum, b) => sum + (c[b.id] ? b.points : 0), 0);
 
   return { medical: cap10(medical), physical: cap10(physical), cognition: cap10(cognition) };
 }
@@ -167,7 +200,7 @@ export function hasFallRisk(p: ResidentProfile): boolean {
   );
 }
 
-function scoreReasons(p: ResidentProfile, scores: Record<Category, number>, unclean = false): Reason[] {
+function scoreReasons(p: ResidentProfile, scores: Record<Category, number>): Reason[] {
   const out: Reason[] = [];
   const impactOf = (s: number): Reason["impact"] => (s >= 6 ? "high" : "medium");
 
@@ -194,9 +227,8 @@ function scoreReasons(p: ResidentProfile, scores: Record<Category, number>, uncl
   if (scores.cognition >= 3) {
     const c = p.cognition;
     const items: string[] = [];
-    if (c.dementiaLevel > 0) items.push(`認知症：${DEMENTIA_LABELS[c.dementiaLevel].split("（")[0]}`);
+    if (c.independence > 0) items.push(`認知症の日常生活自立度：${INDEPENDENCE_LABELS[c.independence]}`);
     for (const b of BEHAVIORS) if (c[b.id]) items.push(b.label);
-    if (unclean) items.push("不潔行為");
     out.push({
       category: "cognition",
       impact: impactOf(scores.cognition),
@@ -227,8 +259,8 @@ export function gradeFromScore(score: number, s: FacilitySettings): Grade {
 
 /** 本人の状態の重さ。ずれは「重さ × 家族の考えとのギャップ」で大きくなる。 */
 export function severityFactor(p: ResidentProfile, scores: Record<Category, number>): number {
-  if (scores.medical >= 6 || p.careLevel >= 6 || p.cognition.dementiaLevel >= 3) return 2;
-  if (scores.medical >= 3 || p.careLevel >= 5 || p.cognition.dementiaLevel >= 2) return 1.5;
+  if (scores.medical >= 6 || p.careLevel >= 6 || p.cognition.independence >= 5) return 2;
+  if (scores.medical >= 3 || p.careLevel >= 5 || p.cognition.independence >= 3) return 1.5;
   return 1;
 }
 
@@ -288,10 +320,10 @@ export function expectationGaps(
   }
 
   const q4 = asList(answers.q4_contact);
-  if (q4.includes("everyChange") && !acc.contactsMinorChanges) {
+  if (q4.includes("everyChange") && !contactsMinorChanges(acc)) {
     add("q4_contact", 1.5, "小さな変化でも連絡がほしい希望がある。どんなときに連絡するか、施設の連絡体制を入居前にすり合わせる");
   }
-  if (q4.includes("monthly") && !acc.routineReport) {
+  if (q4.includes("monthly") && !hasRoutineReport(acc)) {
     add("q4_contact", 1.5, "定期報告を希望している。施設では定期報告をしていないため、連絡の方法を入居前にすり合わせる");
   }
   if (q4.length > 0) {
@@ -349,7 +381,8 @@ const PROFILE_MOBILITY: Record<ResidentProfile["physical"]["mobility"], number> 
   bedridden: 4,
 };
 const FAMILY_COGNITION: Record<string, number> = { clear: 0, forgetful: 1, sometimes: 2, hard: 3 };
-const PROFILE_COGNITION = [0, 1, 2, 3, 3];
+/** 自立度（0〜7）をご家族の答えのものさし（0〜3）に直す */
+const PROFILE_COGNITION = [0, 1, 1, 2, 2, 3, 3, 3];
 const FAMILY_EATING: Record<string, number> = { self: 0, watch: 1, assist: 2, tube: 3 };
 const FAMILY_TOILET: Record<string, number> = { toilet: 0, pants: 1, diaper: 2, catheter: 3 };
 
@@ -393,8 +426,8 @@ function currentSurveyGaps(
   perception(
     "f_cognition",
     FAMILY_COGNITION[asText(answers.f_cognition)],
-    PROFILE_COGNITION[p.cognition.dementiaLevel],
-    `認知症：${DEMENTIA_LABELS[p.cognition.dementiaLevel].split("（")[0]}`,
+    PROFILE_COGNITION[p.cognition.independence],
+    `認知症の日常生活自立度：${INDEPENDENCE_LABELS[p.cognition.independence]}`,
     "もの忘れや会話の様子",
   );
   const tube = (["tubeGastric", "tubeEnteric", "tubeNasal", "ivh"] as const).some((id) => p.medical[id] !== "none");
@@ -410,17 +443,17 @@ function currentSurveyGaps(
     case "daily":
       add(
         "f_reportFrequency",
-        acc.contactsMinorChanges ? 2 : 3,
+        contactsMinorChanges(acc) ? 2 : 3,
         "毎日の様子を細かく知りたい希望がある。職員の負担が大きく、連絡の漏れが不満につながりやすいため、連絡する場面と方法（面会・電話・連絡帳）を入居前に取り決める",
       );
       break;
     case "weekly":
-      if (!acc.contactsMinorChanges) {
+      if (!contactsMinorChanges(acc)) {
         add("f_reportFrequency", 1.5, "毎週の報告を希望している。施設の連絡体制で対応できる範囲を入居前にすり合わせる");
       }
       break;
     case "monthly":
-      if (!acc.routineReport) {
+      if (!hasRoutineReport(acc)) {
         add("f_reportFrequency", 1.5, "月1回の定期報告を希望しているが、施設では定期報告をしていない。連絡の方法を入居前にすり合わせる");
       }
       break;
@@ -581,33 +614,25 @@ export interface JudgeInput {
   interview?: Interview | null;
 }
 
-/** 面談で確認した BPSD（周辺症状）を、資料から読み取った状態に重ねる */
+/** 面談で確認した BPSD（周辺症状）を、資料から読み取った状態に重ねる（どちらかで「あり」なら「あり」） */
 export function withInterview(p: ResidentProfile, interview: Interview | null | undefined): ResidentProfile {
   if (!interview) return p;
-  const b = interview.bpsd;
-  return {
-    ...p,
-    cognition: {
-      ...p.cognition,
-      wandering: p.cognition.wandering || b.includes("wandering"),
-      aggression: p.cognition.aggression || b.includes("aggression"),
-      careRefusal: p.cognition.careRefusal || b.includes("careRefusal"),
-    },
-  };
+  const cognition = { ...p.cognition };
+  for (const id of interview.bpsd) cognition[id] = true;
+  return { ...p, cognition };
 }
 
 export function judge({ residentName, profile: raw, settings, answers, interview }: JudgeInput): JudgmentResult {
   const acc = settings.acceptance;
   const profile = withInterview(raw, interview);
-  const unclean = Boolean(interview?.bpsd.includes("uncleanBehavior"));
   const checked = knockouts(profile, acc);
   const ko = checked.filter((r) => r.impact === "knockout");
   const toReview = checked.filter((r) => r.impact === "review");
-  const scores = categoryScores(profile, unclean);
+  const scores = categoryScores(profile);
   const score = riskScore(scores, settings);
   const fall = hasFallRisk(profile);
 
-  const reasons: Reason[] = [...checked, ...scoreReasons(profile, scores, unclean)];
+  const reasons: Reason[] = [...checked, ...scoreReasons(profile, scores)];
   let grade: Grade;
   if (ko.length >= 2) grade = "E";
   else if (ko.length === 1) grade = "D";
@@ -634,6 +659,24 @@ export function judge({ residentName, profile: raw, settings, answers, interview
       action: "急変時の連絡の順番と、救急搬送をどう判断するかを入居前にご家族と決めておく",
     });
     if (grade === "A") grade = "B";
+  }
+
+  // B-3. ご本人の入居への納得度（入居直後の帰宅願望・不穏・早期退去につながりやすい）
+  if (interview?.consent === "notAgreed") {
+    reasons.push({
+      category: "cognition",
+      impact: "condition",
+      text: "ご本人が入居に納得していない（入居直後の帰宅願望・不穏・早期退去につながりやすい）",
+      action: "入居前にご本人へ説明し、見学や体験入居で不安を和らげる。入居直後は見守りを厚くし、ご家族と面会の予定を決めておく",
+    });
+    if (grade === "A") grade = "B";
+  } else if (interview?.consent === "willExplain") {
+    reasons.push({
+      category: "cognition",
+      impact: "condition",
+      text: "ご本人にはまだ入居のことを伝えていない",
+      action: "入居までにご家族からご本人へ説明してもらい、納得の様子を確認してから入居日を決める",
+    });
   }
 
   const { gaps: allGaps, wishes } = answers
