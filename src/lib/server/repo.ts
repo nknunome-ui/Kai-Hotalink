@@ -11,6 +11,7 @@ import type {
   SurveyState,
 } from "@/lib/domain/records";
 import type { SurveyAnswers } from "@/lib/domain/survey";
+import type { TextAnalysis } from "@/lib/domain/textRisk";
 import type { FacilitySettings, JudgmentResult } from "@/lib/domain/types";
 import { db } from "./firebaseAdmin";
 import { HttpError, type Staff } from "./http";
@@ -44,7 +45,15 @@ function toResident(id: string, data: StoredResident): Resident {
         profile: rest.extraction.profile ? normalizeProfile(rest.extraction.profile) : undefined,
       }
     : null;
-  return { id, ...rest, profile, extraction, interview: rest.interview ?? null, survey: publicSurvey };
+  return {
+    id,
+    ...rest,
+    profile,
+    extraction,
+    interview: rest.interview ?? null,
+    textAnalysis: rest.textAnalysis ?? null,
+    survey: publicSurvey,
+  };
 }
 
 // ---------- 設定 ----------
@@ -110,6 +119,7 @@ export async function createResident(fid: string, name: string): Promise<Residen
     documents: [],
     interview: null,
     survey: null,
+    textAnalysis: null,
     latestJudgment: null,
   };
   const ref = await residents(fid).add(data);
@@ -139,6 +149,7 @@ type ResidentPatch = Partial<
     | "interview"
     | "priorFacilityNotes"
     | "latestJudgment"
+    | "textAnalysis"
   >
 >;
 
@@ -146,6 +157,12 @@ export async function updateResident(fid: string, rid: string, patch: ResidentPa
   await getStored(fid, rid);
   await residents(fid).doc(rid).update({ ...patch, updatedAt: now() });
   return getResident(fid, rid);
+}
+
+/** 自由記述の解析結果を保存する（入居者の情報は変わらないので、更新日時は変えない） */
+export async function setTextAnalysis(fid: string, rid: string, analysis: TextAnalysis): Promise<void> {
+  await getStored(fid, rid);
+  await residents(fid).doc(rid).update({ textAnalysis: analysis });
 }
 
 export async function addDocument(fid: string, rid: string, doc: StoredDocument): Promise<Resident> {

@@ -23,6 +23,7 @@ import {
 import { STEP_LABELS, progressOf, type Progress, type StepKey } from "@/lib/domain/progress";
 import type { JudgmentRecord, Resident } from "@/lib/domain/records";
 import { labelOf, type SurveyQuestion } from "@/lib/domain/survey";
+import { findingKey, findingLabel } from "@/lib/domain/textRisk";
 import { BEHAVIORS, emptyProfile, type ResidentProfile } from "@/lib/domain/types";
 
 interface Detail {
@@ -759,8 +760,69 @@ function JudgeStep({
             <JudgmentSummary record={latest} fresh={latest.id === freshId} />
           </div>
         )}
+        {latest && resident.textAnalysis && resident.textAnalysis.findings.length > 0 && (
+          <TextFindings resident={resident} busy={busy} onRejudge={run} />
+        )}
       </div>
     </aside>
+  );
+}
+
+/** 自由記述から AI が見つけた所見。スタッフが「該当しない」で外すと、判定し直してスコアから除く */
+function TextFindings({ resident, busy, onRejudge }: { resident: Resident; busy: boolean; onRejudge: () => Promise<void> }) {
+  const { api } = useAuth();
+  const [saving, setSaving] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const a = resident.textAnalysis!;
+
+  async function toggle(key: string, dismissed: boolean) {
+    setSaving(key);
+    setError(null);
+    try {
+      await api(`/api/residents/${resident.id}/text-findings`, { method: "POST", body: JSON.stringify({ key, dismissed }) });
+      await onRejudge();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "変更できませんでした");
+    } finally {
+      setSaving(null);
+    }
+  }
+
+  return (
+    <details className="mt-5 rounded-2xl bg-paper" open>
+      <summary className="cursor-pointer px-4 py-3 text-[14px] font-bold">自由記述から AI が見つけた点（{a.findings.length}件）</summary>
+      <div className="space-y-2 px-3 pb-3">
+        <p className="px-1 text-[12px] text-ink-soft">
+          カスハラ予測スコアに、強さ × 5 点（合計 30 点まで）で入ります。読み違いなら「該当しない」を押してください。判定し直してスコアから外します。
+        </p>
+        {a.findings.map((f) => {
+          const key = findingKey(f);
+          const off = a.dismissed.includes(key);
+          return (
+            <div key={key} className={cx("rounded-2xl border-2 bg-sheet p-3 text-[13px]", off ? "border-line opacity-60" : "border-brand-soft")}>
+              <p className="flex flex-wrap items-center gap-x-2 font-bold">
+                {findingLabel(f.kind)}
+                <span className="text-[12px] font-normal text-mute">強さ {f.strength}</span>
+                {off && <span className="rounded-full bg-line px-2 text-[11px] font-normal">該当しない</span>}
+              </p>
+              <p className={cx("mt-1 leading-relaxed", off && "line-through")}>「{f.quote}」</p>
+              <p className="text-[11px] text-mute">{f.source}</p>
+              <Button
+                variant="quiet"
+                className="mt-1.5 min-h-8 px-3 text-[12px]"
+                busy={saving === key}
+                disabled={busy || (saving !== null && saving !== key)}
+                onClick={() => toggle(key, !off)}
+              >
+                {off ? "スコアに戻す" : "該当しない"}
+              </Button>
+            </div>
+          );
+        })}
+        {error && <Notice tone="alert">{error}</Notice>}
+        <p className="px-1 text-[11px] text-mute">{fmt(a.at)} 解析（{a.model}）</p>
+      </div>
+    </details>
   );
 }
 

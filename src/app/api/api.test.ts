@@ -41,6 +41,7 @@ const settings = await import("./settings/route");
 const history = await import("./settings/history/route");
 const simulate = await import("./settings/simulate/route");
 const survey = await import("./survey/[token]/route");
+const textFindings = await import("./residents/[id]/text-findings/route");
 const { defaultSettings } = await import("@/lib/domain/presets");
 
 const req = (token: string | null, body?: unknown, method = body ? "POST" : "GET", url = "http://localhost/api") =>
@@ -234,6 +235,31 @@ describe("入居判定の通しの流れ", () => {
     const ids = sv.body.questions.map((q: { id: string }) => q.id);
     expect(ids).toContain("v_endOfLife");
     expect(ids).not.toContain("q6_emergency");
+  });
+
+  it("自由記述から所見を抜き書きしてスコアに入れ、スタッフが外すと次の判定から除く", async () => {
+    const id = await newResident();
+    await resident.PATCH(
+      req("staff-a", { profile: { careLevel: 3 }, priorFacilityNotes: "家族は前の施設の対応が悪くて信用できないと話していた。" }, "PATCH"),
+      params({ id }),
+    );
+    const first = await json(await judgeRoute.POST(req("staff-a", {}), params({ id })));
+    const factors = first.body.judgment.result.relation.factors as { source: string; text: string }[];
+    expect(factors.filter((f) => f.source === "自由記述")).toHaveLength(1);
+    const detail = await json(await resident.GET(req("staff-a"), params({ id })));
+    const analysis = detail.body.resident.textAnalysis;
+    expect(analysis.findings[0]).toMatchObject({ kind: "blame", source: "前施設・ケアマネからの申し送り" });
+
+    const key = `${analysis.findings[0].kind}:${analysis.findings[0].quote.slice(0, 60)}`;
+    expect((await textFindings.POST(req("staff-a", { key: "nope", dismissed: true }), params({ id }))).status).toBe(404);
+    expect((await textFindings.POST(req("staff-a", { key, dismissed: true }), params({ id }))).status).toBe(200);
+    const second = await json(await judgeRoute.POST(req("staff-a", {}), params({ id })));
+    expect(second.body.judgment.result.relation.factors.some((f: { source: string }) => f.source === "自由記述")).toBe(false);
+    // 文章が変わらなければ解析し直さず、外したことを覚えている
+    const again = await json(await resident.GET(req("staff-a"), params({ id })));
+    expect(again.body.resident.textAnalysis.dismissed).toEqual([key]);
+    // ほかの施設のスタッフは触れない
+    expect((await textFindings.POST(req("staff-b", { key, dismissed: false }), params({ id }))).status).toBe(404);
   });
 
   it("発行し直すと古いURLは使えない・期限切れは 410", async () => {

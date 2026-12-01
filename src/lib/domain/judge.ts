@@ -35,6 +35,7 @@ import {
   type ResidentProfile,
 } from "./types";
 import { answerLabel, otherId, type SurveyAnswers } from "./survey";
+import type { TextFinding } from "./textRisk";
 
 const MOBILITY_POINTS = {
   independent: 0,
@@ -838,6 +839,8 @@ export interface JudgeInput {
   answers: SurveyAnswers | null;
   /** 家族面談の記録（無ければ資料の内容だけで判定する） */
   interview?: Interview | null;
+  /** 自由記述の AI 解析の所見（スタッフが外したものを除く） */
+  textFindings?: TextFinding[];
 }
 
 /** 面談で確認した BPSD（周辺症状）を、資料から読み取った状態に重ねる（どちらかで「あり」なら「あり」） */
@@ -848,7 +851,7 @@ export function withInterview(p: ResidentProfile, interview: Interview | null | 
   return { ...p, cognition };
 }
 
-export function judge({ residentName, profile: raw, settings, answers, interview }: JudgeInput): JudgmentResult {
+export function judge({ residentName, profile: raw, settings, answers, interview, textFindings }: JudgeInput): JudgmentResult {
   const acc = settings.acceptance;
   const profile = withInterview(raw, interview);
   const checked = knockouts(profile, acc);
@@ -962,6 +965,6 @@ export function judge({ residentName, profile: raw, settings, answers, interview
     wishes,
     documents,
     surveyAnswered: answers !== null,
-    relation: relationRisk({ interview, answers, profile, gaps: allGaps, contact: answers ? contactGaps(acc, answers) : undefined }),
+    relation: relationRisk({ interview, answers, profile, gaps: allGaps, contact: answers ? contactGaps(acc, answers) : undefined, textFindings }),
   };
 }

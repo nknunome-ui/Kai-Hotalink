@@ -4,6 +4,7 @@
 // 点数の内訳（どの記録から何点か）を必ず一緒に示す。
 import { DEMAND_LEVELS, FAMILY_RELATIONS, LEAVE_REASONS, scoredTotal, type Interview, type ScoredOption } from "./interview";
 import type { SurveyAnswers } from "./survey";
+import { findingLabel, findingPoints, type TextFinding } from "./textRisk";
 import { ACUTE_RISK_ITEMS, type Gap, type ResidentProfile } from "./types";
 
 export type RelationSignal = "safe" | "caution" | "danger";
@@ -16,7 +17,7 @@ export const SIGNAL_LABELS: Record<RelationSignal, string> = {
 
 export interface RelationFactor {
   /** どの記録から来たか（面談・アンケート・ギャップ・組み合わせ・相談員の所感） */
-  source: "面談" | "アンケート" | "ギャップ" | "組み合わせ" | "所感";
+  source: "面談" | "アンケート" | "ギャップ" | "組み合わせ" | "所感" | "自由記述";
   text: string;
   /** 加点（マイナスは減点）。係数のときは null */
   points: number | null;
@@ -52,6 +53,7 @@ export function relationRisk({
   profile,
   gaps,
   contact,
+  textFindings,
 }: {
   interview: Interview | null | undefined;
   answers: SurveyAnswers | null;
@@ -60,6 +62,8 @@ export function relationRisk({
   gaps: Gap[];
   /** 連絡体制のずれ（ご家族の希望 − 施設の体制。V2 アンケートのみ） */
   contact?: { regular: number; adhoc: number };
+  /** 自由記述の AI 解析の所見（スタッフが外したものを除く）。あれば、言葉のリストで拾う代わりにこちらを使う */
+  textFindings?: TextFinding[];
 }): RelationRisk {
   const factors: RelationFactor[] = [];
   const missing: string[] = [];
@@ -154,10 +158,20 @@ export function relationRisk({
         .filter((k) => k.startsWith("v_") && k.endsWith("_other"))
         .map((k) => text(answers[k])),
     ].join("\n");
-    const exhausted = EXHAUSTION_WORDS.filter((w) => free.includes(w));
-    if (exhausted.length) add("アンケート", `自由記述に介護の負担・限界を表す言葉がある（${exhausted.join("、")}）`, 5);
-    const demands = DEMAND_WORDS.filter((w) => free.includes(w));
-    if (demands.length) add("アンケート", `自由記述に以前のケアへの不満・要求を表す言葉がある（${demands.join("、")}）`, 8);
+    // 自由記述の AI 解析がないとき（以前の判定・AI 未実行）だけ、言葉のリストで拾う
+    if (!textFindings) {
+      const exhausted = EXHAUSTION_WORDS.filter((w) => free.includes(w));
+      if (exhausted.length) add("アンケート", `自由記述に介護の負担・限界を表す言葉がある（${exhausted.join("、")}）`, 5);
+      const demands = DEMAND_WORDS.filter((w) => free.includes(w));
+      if (demands.length) add("アンケート", `自由記述に以前のケアへの不満・要求を表す言葉がある（${demands.join("、")}）`, 8);
+    }
+  }
+
+  // ---- 自由記述の AI 解析（強さ × 5 点、合計 30 点まで） ----
+  if (textFindings) {
+    for (const { finding: f, points } of findingPoints(textFindings)) {
+      if (points > 0) add("自由記述", `${findingLabel(f.kind)}：「${f.quote}」（${f.source}）`, points);
+    }
   }
 
   let base = factors.reduce((s, f) => s + (f.points ?? 0), 0);

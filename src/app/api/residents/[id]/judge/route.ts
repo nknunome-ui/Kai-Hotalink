@@ -1,11 +1,13 @@
 import { judge } from "@/lib/domain/judge";
-import { summarizePastExperience } from "@/lib/server/claude";
+import { createHash } from "node:crypto";
+import { activeFindings, collectTextSources, findingKey } from "@/lib/domain/textRisk";
+import { analyzeFreeText, summarizePastExperience } from "@/lib/server/claude";
 import { handle, HttpError, requireStaff } from "@/lib/server/http";
-import { getResident, getSettings, saveJudgment, setPastExperienceSummary } from "@/lib/server/repo";
+import { getResident, getSettings, saveJudgment, setPastExperienceSummary, setTextAnalysis } from "@/lib/server/repo";
 
 export const maxDuration = 60;
 
-// 判定はルール（lib/domain/judge.ts）で行う。AI は家族の自由記述の要約にだけ使う。
+// 判定はルール（lib/domain/judge.ts）で行う。AI は自由記述の要約と、所見の抜き書きにだけ使う（点数はルールで付ける）。
 export const POST = handle(async (req: Request, ctx: RouteContext<"/api/residents/[id]/judge">) => {
   const staff = await requireStaff(req);
   const { id } = await ctx.params;
@@ -40,7 +42,37 @@ export const POST = handle(async (req: Request, ctx: RouteContext<"/api/resident
     }
   }
 
-  const result = judge({ residentName: resident.name, profile: resident.profile, settings, answers, interview: resident.interview });
+  // 自由記述の AI 解析（文章が前回と同じなら、前回の結果とスタッフが外した所見をそのまま使う）
+  const sources = collectTextSources(resident);
+  const hash = createHash("sha256").update(JSON.stringify(sources)).digest("hex");
+  let analysis = resident.textAnalysis;
+  if (!analysis || analysis.hash !== hash) {
+    try {
+      const { findings, model } = await analyzeFreeText(sources);
+      const keys = new Set(findings.map(findingKey));
+      analysis = {
+        at: new Date().toISOString(),
+        model,
+        hash,
+        findings,
+        dismissed: (resident.textAnalysis?.dismissed ?? []).filter((k) => keys.has(k)),
+      };
+      await setTextAnalysis(staff.facilityId, id, analysis);
+    } catch (e) {
+      // 解析に失敗しても判定は止めない（言葉のリストで拾う方式になる）
+      console.error("free text analysis failed", e);
+      analysis = null;
+    }
+  }
+
+  const result = judge({
+    residentName: resident.name,
+    profile: resident.profile,
+    settings,
+    answers,
+    interview: resident.interview,
+    textFindings: analysis ? activeFindings(analysis) : undefined,
+  });
   const record = await saveJudgment(staff, id, result, version, pastSummary);
   return Response.json({ judgment: record });
 });

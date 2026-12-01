@@ -2,6 +2,14 @@ import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { normalizeEvidence, normalizeProfile } from "@/lib/domain/profile";
 import { HttpError } from "./http";
+import {
+  FINDING_IDS,
+  FINDING_KINDS,
+  normalizeFindings,
+  type FindingKind,
+  type TextFinding,
+  type TextSource,
+} from "@/lib/domain/textRisk";
 import { MEDICAL_CARE, MEDICAL_IDS, medicalItem, type MedicalCareId } from "@/lib/domain/medical";
 import {
   ACUTE_RISK_IDS,
@@ -251,6 +259,91 @@ export async function summarizePastExperience(text: string): Promise<string> {
   });
   const block = res.content.find((b): b is Anthropic.TextBlock => b.type === "text");
   return block?.text.trim() ?? "";
+}
+
+// ---------- 自由記述の解析（判定2 カスハラ予測スコアの材料） ----------
+
+const FINDINGS_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["findings"],
+  properties: {
+    findings: {
+      type: "array",
+      description: "見つかった所見。当てはまるものがなければ空の配列",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["kind", "strength", "quote", "source"],
+        properties: {
+          kind: {
+            type: "string",
+            enum: [...FINDING_IDS],
+            description: FINDING_KINDS.map((k) => `${k.id}=${k.label}（${k.hint}）`).join(" / "),
+          },
+          strength: { type: "integer", enum: [1, 2, 3], description: "1=弱い・どちらとも取れる 2=はっきり書かれている 3=強い・繰り返し書かれている" },
+          quote: { type: "string", description: "根拠になった記述を原文のまま60字以内で抜き書き（要約や言い換えはしない）" },
+          source: { type: "string", description: "抜き書きした記録の名前（【】の中の名前をそのまま）" },
+        },
+      },
+    },
+  },
+};
+
+/** 自由記述から、関係づくりで気をつける点（所見）を根拠つきで抜き書きする。点数は付けない */
+export async function analyzeFreeText(sources: TextSource[]): Promise<{ findings: TextFinding[]; model: string }> {
+  const filled = sources.filter((s) => s.text.trim());
+  if (filled.length === 0) return { findings: [], model: aiEnabled() ? MODEL : "mock" };
+  if (!aiEnabled()) return { findings: mockFindings(filled), model: "mock" };
+  const res = await callClaude({
+    model: MODEL,
+    max_tokens: 8000,
+    output_config: { effort: "low", format: { type: "json_schema", schema: FINDINGS_SCHEMA } },
+    system:
+      "介護施設の入居相談員を補助するアシスタントです。入居希望者のご家族がアンケートに書いた文章や、スタッフの面談記録・申し送りの自由記述を読み、入居後の関係づくりで施設が気をつけるべき点（所見）を、指定の種類から選んで抜き書きします。書かれていることだけを根拠にし、推測で所見を作らないでください。ご家族を評価・ラベル付けする言葉（クレーマー、要注意など）は使いません。介護の苦労や不安を率直に書いているだけのものは所見にしません。根拠は原文のまま抜き書きしてください。",
+    messages: [
+      {
+        role: "user",
+        content: filled.map((s) => `【${s.source}】\n${s.text.slice(0, 3000)}`).join("\n\n"),
+      },
+    ],
+  });
+  if (res.stop_reason === "refusal") throw new HttpError(502, "AI が自由記述の解析を断りました。内容を確認してください");
+  const text = res.content
+    .filter((b): b is Anthropic.TextBlock => b.type === "text")
+    .map((b) => b.text)
+    .join("");
+  try {
+    const input = JSON.parse(text) as { findings?: unknown };
+    return { findings: normalizeFindings(input.findings, filled), model: MODEL };
+  } catch {
+    console.error("Claude returned non-JSON (findings)", text.slice(0, 500));
+    throw new HttpError(502, "AI の解析結果を解釈できませんでした。もう一度お試しください");
+  }
+}
+
+/** AI 未設定のときの解析（キーワードで所見を拾う） */
+const MOCK_FINDING_WORDS: [FindingKind, string[]][] = [
+  ["aggressive", ["ふざけるな", "許せない", "訴える", "責任を取れ"]],
+  ["blame", ["対応が悪", "のせいで", "信用できない", "不満"]],
+  ["excessive", ["毎日連絡", "すぐに電話", "特別に", "必ず報告"]],
+  ["zeroRisk", ["絶対に", "転ばせない", "ケガをさせない", "事故は困る"]],
+  ["familyConflict", ["兄が反対", "姉が反対", "意見が分かれ", "揉めて"]],
+  ["money", ["費用が心配", "払えるか", "滞納", "通帳"]],
+  ["selfRefusal", ["本人は嫌がって", "本人には言っていない", "帰りたい"]],
+  ["careRisk", ["転倒して骨折", "誤嚥", "抜いてしまう", "暴力"]],
+];
+
+function mockFindings(sources: TextSource[]): TextFinding[] {
+  const raw: unknown[] = [];
+  for (const s of sources) {
+    const sentences = s.text.split(/(?<=[。\n！？])/).map((x) => x.trim()).filter(Boolean);
+    for (const [kind, words] of MOCK_FINDING_WORDS) {
+      const quote = sentences.find((x) => words.some((w) => x.includes(w)));
+      if (quote) raw.push({ kind, strength: 2, quote: quote.slice(0, 60), source: s.source });
+    }
+  }
+  return normalizeFindings(raw, sources);
 }
 
 // ---------- ダミー（APIキー未設定時） ----------
