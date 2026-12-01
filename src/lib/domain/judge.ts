@@ -12,6 +12,10 @@ import {
   CARE_LEVEL_LABELS,
   INDEPENDENCE_LABELS,
   INDEPENDENCE_POINTS,
+  ADHOC_CONTACTS,
+  REGULAR_CONTACTS,
+  adhocContactRank,
+  regularContactRank,
   contactsMinorChanges,
   hasNightNurse,
   hasRoutineReport,
@@ -30,7 +34,7 @@ import {
   type Reason,
   type ResidentProfile,
 } from "./types";
-import { buildSurvey, labelOf, type SurveyAnswers } from "./survey";
+import { answerLabel, otherId, type SurveyAnswers } from "./survey";
 
 const MOBILITY_POINTS = {
   independent: 0,
@@ -289,6 +293,7 @@ export function expectationGaps(
   };
 
   currentSurveyGaps(p, acc, answers, sev, fall, add, wishes);
+  v2SurveyGaps(p, acc, answers, sev, fall, add, wishes);
 
   const q1 = asList(answers.q1_expectation);
   if (q1.includes("medical") && !hasNightNurse(acc)) {
@@ -327,8 +332,7 @@ export function expectationGaps(
     add("q4_contact", 1.5, "定期報告を希望している。施設では定期報告をしていないため、連絡の方法を入居前にすり合わせる");
   }
   if (q4.length > 0) {
-    const questions = buildSurvey(p);
-    wishes.push(`連絡の希望：${q4.map((v) => labelOf(questions, "q4_contact", v)).join("、")}`);
+    wishes.push(`連絡の希望：${q4.map((v) => answerLabel("q4_contact", v)).join("、")}`);
   }
 
   switch (answers.q5_endOfLife) {
@@ -397,8 +401,7 @@ function currentSurveyGaps(
   add: AddGap,
   wishes: string[],
 ) {
-  const qs = buildSurvey(p);
-  const label = (id: string) => labelOf(qs, id, asText(answers[id]));
+  const label = (id: string) => answerLabel(id, asText(answers[id]));
 
   // ご家族の認識と資料の差。ご家族が「もっとできる」と思っているほど大きく見る。
   // 入居後に「うちの親はもっとできるはず」という期待とのすれ違いになりやすいため。
@@ -499,6 +502,224 @@ function currentSurveyGaps(
   }
 }
 
+// ---------- V2 アンケート（v_ で始まる設問） ----------
+
+const V2_FAMILY_MOBILITY: Record<string, number> = { walk: 0, unsteady: 1, aid: 1, escort: 1, wheelchair: 2, bed: 4 };
+const V2_FAMILY_EATING: Record<string, number> = { normal: 0, choke: 1, texture: 1, appetite: 1, assist: 2, tube: 3 };
+const V2_FAMILY_TOILET: Record<string, number> = { independent: 0, partialAssist: 1, nightPads: 1, diaper: 2, confusion: 2, catheter: 3 };
+const V2_FAMILY_COGNITION: Record<string, number> = { clear: 0, repeats: 1, disoriented: 2, emotional: 2, hard: 3, noComm: 3 };
+/** 問9 の選択肢と、状態の確認（2）の症状の対応 */
+export const V2_BEHAVIOR_MAP: Record<string, BehaviorId> = {
+  night: "nightDisturbance",
+  irritable: "aggression",
+  refuse: "careRefusal",
+  goHome: "wandering",
+  stolen: "delusion",
+  dangerous: "dangerousBehavior",
+};
+/** 連絡の希望を、施設の連絡体制と同じものさし（数字が大きいほど細かい）に直す */
+const V2_REGULAR_RANK: Record<string, number> = { none: 0, monthly: 1, biweekly: 1.5, weekly: 2, twiceWeekly: 3, daily: 4 };
+const V2_ADHOC_RANK: Record<string, number> = { emergency: 0, special: 0, small: 1.5, diary: 3, anytime: 3 };
+
+/** 連絡体制のずれ（ご家族の希望 − 施設の体制）。2段階以上なら「大」 */
+export function contactGaps(acc: Acceptance, answers: SurveyAnswers): { regular: number; adhoc: number } {
+  const r = V2_REGULAR_RANK[asText(answers.v_regularContact)];
+  const a = V2_ADHOC_RANK[asText(answers.v_adhocContact)];
+  return {
+    regular: r === undefined ? 0 : r - regularContactRank(acc.regularContact),
+    adhoc: a === undefined ? 0 : a - adhocContactRank(acc.adhocContact),
+  };
+}
+
+function v2SurveyGaps(
+  p: ResidentProfile,
+  acc: Acceptance,
+  answers: SurveyAnswers,
+  sev: number,
+  fall: boolean,
+  add: AddGap,
+  wishes: string[],
+) {
+  if (!Object.keys(answers).some((k) => k.startsWith("v_"))) return;
+  const label = (id: string) => {
+    const v = asText(answers[id]);
+    return v === "other" ? `その他：${asText(answers[otherId(id)]).trim()}` : answerLabel(id, v);
+  };
+  // 半年に1回以下しか会えていないご家族は、昔の元気な姿で認識が止まっていることがある
+  const rarely = ["rarely", "restricted"].includes(asText(answers.v_visitFrequency));
+  const note = rarely ? "（ご本人と会う機会が少なく、以前の元気な姿で考えている可能性がある）" : "";
+  const perception = (id: string, family: number | undefined, actual: number, actualText: string, what: string) => {
+    if (family === undefined || family >= actual) return;
+    const diff = (actual - family) * (rarely ? 1.5 : 1);
+    add(
+      id,
+      diff * 2,
+      `ご家族は${what}を「${label(id)}」と考えているが、資料では「${actualText}」${note}。今の状態を資料と面談の内容をもとに丁寧に説明し、見学や面談で実際の様子を一緒に確認する`,
+      "perception",
+    );
+  };
+
+  // 問4〜9: ご本人の状態の認識
+  const fc = asText(answers.v_careLevel);
+  if (/^[3-7]$/.test(fc)) perception("v_careLevel", Number(fc), p.careLevel, CARE_LEVEL_LABELS[p.careLevel], "要介護度");
+  else if (fc === "support") perception("v_careLevel", 2, p.careLevel, CARE_LEVEL_LABELS[p.careLevel], "要介護度");
+
+  perception("v_mobility", V2_FAMILY_MOBILITY[asText(answers.v_mobility)], PROFILE_MOBILITY[p.physical.mobility], MOBILITY_LABELS[p.physical.mobility], "移動");
+  if (answers.v_mobility === "walk" && p.physical.fallsLastYear >= 1) {
+    add(
+      "v_mobility",
+      3 * (rarely ? 1.5 : 1),
+      `ご家族は「転倒の心配はほぼない」と考えているが、資料では直近1年に${p.physical.fallsLastYear}回の転倒がある${note}。転倒のリスクを説明し、転倒リスク説明・同意書で合意しておく`,
+      "perception",
+    );
+  }
+
+  const tube = (["tubeGastric", "tubeEnteric", "tubeNasal", "ivh"] as const).some((id) => p.medical[id] !== "none");
+  if (tube) perception("v_eating", V2_FAMILY_EATING[asText(answers.v_eating)], 3, "経管栄養など", "食事");
+  else if (p.risk.aspiration && answers.v_eating === "normal") {
+    add(
+      "v_eating",
+      3 * (rarely ? 1.5 : 1),
+      `ご家族は食事を「普通に一人で食べられる」と考えているが、資料では誤嚥・むせ込みがある${note}。誤嚥性肺炎や窒息のリスクと、食事の見守り・食形態の調整について入居前に説明する`,
+      "perception",
+    );
+  }
+
+  if (p.medical.urinaryCatheter !== "none" || p.medical.stoma !== "none") {
+    perception("v_toilet", V2_FAMILY_TOILET[asText(answers.v_toilet)], 3, "カテーテル・ストーマ", "排泄");
+  } else if (p.physical.mobility === "bedridden" || p.physical.mobility === "full") {
+    perception("v_toilet", V2_FAMILY_TOILET[asText(answers.v_toilet)], 2, `移動：${MOBILITY_LABELS[p.physical.mobility]}`, "排泄");
+  }
+
+  perception(
+    "v_cognition",
+    V2_FAMILY_COGNITION[asText(answers.v_cognition)],
+    PROFILE_COGNITION[p.cognition.independence],
+    `認知症の日常生活自立度：${INDEPENDENCE_LABELS[p.cognition.independence]}`,
+    "もの忘れや意思疎通の様子",
+  );
+
+  // 問9: 気になる行動（資料・面談で分かっている症状を、ご家族が挙げていないか）
+  const chosen = asList(answers.v_behaviors);
+  if (chosen.length > 0) {
+    const known = BEHAVIORS.filter((b) => p.cognition[b.id]);
+    const mentioned = new Set(chosen.map((v) => V2_BEHAVIOR_MAP[v]).filter(Boolean));
+    const missing = known.filter((b) => !mentioned.has(b.id)).map((b) => b.label);
+    if (chosen.includes("calm") && known.length > 0) {
+      add(
+        "v_behaviors",
+        4 * (rarely ? 1.5 : 1),
+        `ご家族は「特に気になる行動はなく穏やか」と答えているが、資料・面談では${known.map((b) => b.label).join("・")}がある${note}。症状を把握していないか、伝えにくいと感じている可能性があるため、入居前に具体的な場面を確認して共有する`,
+        "perception",
+      );
+    } else if (missing.length > 0) {
+      add(
+        "v_behaviors",
+        2,
+        `ご家族は${missing.join("・")}を挙げていないが、資料・面談では見られる。症状が出る場面と施設での対応を入居前に共有する`,
+        "perception",
+      );
+    }
+    const extra = chosen.filter((v) => V2_BEHAVIOR_MAP[v] && !p.cognition[V2_BEHAVIOR_MAP[v]]).map((v) => answerLabel("v_behaviors", v));
+    if (extra.length > 0) wishes.push(`ご家族が挙げた、資料にない症状：${extra.join("、")}（状態の確認に入れるか確認する）`);
+  }
+
+  // 問12: ご本人の気持ち
+  if (answers.v_selfConsent === "refusing") {
+    add("v_selfConsent", 3, "ご本人はまだ入居に納得していない。入居直後の帰宅願望・不穏に備え、見学や体験入居、入居後の面会の予定をご家族と決めておく");
+  } else if (answers.v_selfConsent === "notTold") {
+    add("v_selfConsent", 2, "ご本人にはまだ入居のことを伝えていない。入居までにご家族から説明してもらい、納得の様子を確認してから入居日を決める");
+  }
+
+  // 問15・16: 連絡体制のずれ
+  const c = contactGaps(acc, answers);
+  const facilityRegular = REGULAR_CONTACTS.find((x) => x.value === acc.regularContact)!.short;
+  const facilityAdhoc = ADHOC_CONTACTS.find((x) => x.value === acc.adhocContact)!.short;
+  if (c.regular > 0) {
+    add(
+      "v_regularContact",
+      c.regular >= 2 ? 4 : c.regular >= 1 ? 2 : 1,
+      `定期連絡を「${label("v_regularContact")}」希望しているが、施設の体制は「${facilityRegular}」。連絡の頻度と方法（電話・面会・連絡帳）を入居前に取り決め、書面に残す`,
+    );
+  }
+  if (c.adhoc > 0) {
+    add(
+      "v_adhocContact",
+      c.adhoc >= 2 ? 4 : c.adhoc >= 1 ? 2 : 1,
+      `随時の連絡を「${label("v_adhocContact")}」と希望しているが、施設の体制は「${facilityAdhoc}」。どんな変化のときに・どの時間帯に連絡するかを入居前に取り決め、書面に残す`,
+    );
+  }
+
+  // 問17: 安全管理と生活のバランス
+  if (answers.v_safetyBalance === "prevention") {
+    add(
+      "v_safetyBalance",
+      fall ? 4 : 3,
+      "事故が起きないよう「徹底した見守り」を求めている。転倒などを完全には防げないことを入居前に説明し、転倒リスク説明・同意書で合意しておく",
+    );
+  } else if (answers.v_safetyBalance === "investigate") {
+    add("v_safetyBalance", 2, "事故のときは原因究明と再発防止策の報告を必ず求めている。事故の報告の範囲と方法を入居前に説明する");
+  } else if (answers.v_safetyBalance === "safety" && fall) {
+    add("v_safetyBalance", 1.5, "安全を重視してほしい希望がある。転倒を完全には防げないことと、見守りの体制を入居前に説明する");
+  }
+
+  // 問18: ご家族の関わり方
+  if (answers.v_familyRole === "facility" || answers.v_familyRole === "delegateAll") {
+    add(
+      "v_familyRole",
+      2,
+      "通院の付き添いや買い物なども施設に任せたい希望がある。施設で対応できる範囲と、有料サポート・費用を入居前に説明し、ご家族にお願いすることを書面で合意する",
+    );
+  }
+
+  // 問19: 看取り・急変時の医療
+  switch (answers.v_endOfLife) {
+    case "naturalHere":
+    case "hereButHospital":
+      if (!offersEndOfLife(acc)) {
+        add("v_endOfLife", 2 * sev, "施設での看取りを望んでいるが、施設は看取りに対応していない。最期の過ごし方の方針を入居前に説明する");
+      }
+      break;
+    case "prolong":
+      add(
+        "v_endOfLife",
+        1.5 * sev,
+        "延命治療を希望している。施設の医療体制で対応できない処置が必要になったときの流れ（入院・転居）を入居前に話し合う",
+      );
+      break;
+    case "familySplit":
+      add(
+        "v_endOfLife",
+        2 * sev,
+        "ご本人の意向がわからず、親族の間でも意見がまとまっていない。急変時に揉めやすいため、入居前にキーパーソンと方針を決め、確認書に残す",
+      );
+      break;
+    case "undecided":
+      add("v_endOfLife", 1 * sev, "看取りの方針はまだ決まっていない。施設の看取りの方針を説明し、一緒に考える場を設ける");
+      break;
+  }
+
+  // 記録として残すこと
+  const name = asText(answers.v_applicantName).trim();
+  if (name) wishes.push(`お申込み：${name}（${label("v_relation")}）・連絡先：${asText(answers.v_contact).trim()}`);
+  if (answers.v_visitFrequency) wishes.push(`ご本人と会う頻度：${label("v_visitFrequency")}`);
+  if (answers.v_familyConsult) wishes.push(`ご親族との相談：${label("v_familyConsult")}`);
+  if (answers.v_caregiver) wishes.push(`これまでの介護：${label("v_caregiver")}`);
+  const reasons = asList(answers.v_reasons).map((v) => (v === "other" ? `その他：${asText(answers[otherId("v_reasons")]).trim()}` : answerLabel("v_reasons", v)));
+  if (reasons.length) wishes.push(`入居のきっかけ：${reasons.join("、")}`);
+  if (answers.v_regularContact) wishes.push(`定期連絡の希望：${label("v_regularContact")}`);
+  if (answers.v_adhocContact) wishes.push(`随時連絡の希望：${label("v_adhocContact")}`);
+  if (answers.v_familyRole) wishes.push(`ご家族の関わり方：${label("v_familyRole")}`);
+  for (const [id, title] of [
+    ["v_personality", "ご本人の性格・こだわり"],
+    ["v_pastServices", "これまでの病院・施設の対応"],
+    ["v_concerns", "心配なこと・ご要望"],
+  ] as const) {
+    const t = asText(answers[id]).trim();
+    if (t) wishes.push(`${title}：${t.slice(0, 300)}`);
+  }
+}
+
 export function filterGaps(gaps: Gap[], sensitivity: FacilitySettings["gapSensitivity"]): Gap[] {
   const allowed: GapLevel[] =
     sensitivity === "low" ? ["大"] : sensitivity === "normal" ? ["大", "中"] : ["大", "中", "小"];
@@ -564,6 +785,11 @@ const CLAUSES: Record<string, string> = {
   f_priority: "施設は事故の防止に努めるが、転倒などの事故を完全に防ぐことはできないことを説明し、「転倒リスクに関するご説明と同意書」によりご家族の理解を得た。",
   f_endOfLife: "終末期の対応方針は、「急変時・終末期の対応方針についての確認書」により確認し、状態の変化に応じて見直す。",
   f_careLevel: "入居時のご本人の状態は、診療情報提供書等の資料と面談で確認した内容を基準とし、ご家族に説明した。",
+  v_regularContact: "施設からご家族への連絡は、入居時に取り決めた「連絡のルール」（連絡する場面・方法・頻度）のとおりとし、それ以外の連絡は施設の通常の体制で行う。",
+  v_adhocContact: "施設からご家族への連絡は、入居時に取り決めた「連絡のルール」（連絡する場面・方法・頻度）のとおりとし、それ以外の連絡は施設の通常の体制で行う。",
+  v_safetyBalance: "施設は事故の防止に努めるが、転倒などの事故を完全に防ぐことはできないことを説明し、「転倒リスクに関するご説明と同意書」によりご家族の理解を得た。事故が起きた場合の報告の範囲と方法は、入居時に説明したとおりとする。",
+  v_endOfLife: "終末期・急変時の対応方針は、「急変時・終末期の対応方針についての確認書」により確認し、状態の変化に応じて見直す。",
+  v_familyRole: "通院の付き添い・日用品の補充などご家族にお願いすること、および施設が有料で代行する範囲と費用は、入居時の取り決めのとおりとする。",
   q7_differentCare: "ケアの方針について施設とご家族の意見が異なる場合は、施設が理由を説明し、ご本人の意思と安全を踏まえて協議のうえ決める。",
 };
 
@@ -583,9 +809,9 @@ function specialClauses(
     if (g.level === "小" || seen.has(key)) continue;
     seen.add(key);
     const c = CLAUSES[key];
-    if (c) lines.push(c);
+    if (c && !lines.includes(c)) lines.push(c);
   }
-  if (fall && !seen.has("q3_falls") && !seen.has("f_priority")) lines.push(CLAUSES.q3_falls);
+  if (fall && !seen.has("q3_falls") && !seen.has("f_priority") && !seen.has("v_safetyBalance")) lines.push(CLAUSES.q3_falls);
   if (medicalScore >= 3 && !hasNightNurse(acc)) {
     lines.push("夜間は看護師が常駐していないため、夜間の急変時には救急搬送を優先する場合がある。");
   }
@@ -684,15 +910,45 @@ export function judge({ residentName, profile: raw, settings, answers, interview
     : { gaps: [], wishes: [] };
   const gaps = filterGaps(allGaps, settings.gapSensitivity);
 
+  // 連絡体制の大きなずれ（2段階以上）: 連絡の取り決めを条件にする
+  if (answers) {
+    const c = contactGaps(acc, answers);
+    if (c.regular >= 2 || c.adhoc >= 2) {
+      reasons.push({
+        category: "physical",
+        impact: "condition",
+        text: "ご家族の連絡の希望が、施設の連絡体制と大きく違う（連絡の取り決めが前提）",
+        action: "どんなときに・どの方法で・どのくらいの頻度で連絡するか（連絡のルール）を文書で取り決め、ご家族の署名をもらう",
+      });
+      if (grade === "A") grade = "B";
+    }
+    // 問12: ご本人が納得していない（面談の B-3 で同じことを記録していなければ）
+    if (answers.v_selfConsent === "refusing" && interview?.consent !== "notAgreed") {
+      reasons.push({
+        category: "cognition",
+        impact: "condition",
+        text: "ご家族の回答では、ご本人がまだ入居に納得していない（入居直後の帰宅願望・不穏につながりやすい）",
+        action: "入居前にご本人へ説明し、見学や体験入居で不安を和らげる。入居直後は見守りを厚くし、ご家族と面会の予定を決めておく",
+      });
+      if (grade === "A") grade = "B";
+    }
+  }
+
   const documents: GeneratedDocument[] = [];
   if (grade !== "D" && grade !== "E") {
     const facility = settings.facilityName || "施設";
     const resident = residentName || "ご本人";
-    if (fall || answers?.q3_falls === "noInjury" || answers?.f_priority === "absoluteSafety") {
+    if (
+      fall ||
+      answers?.q3_falls === "noInjury" ||
+      answers?.f_priority === "absoluteSafety" ||
+      answers?.v_safetyBalance === "prevention" ||
+      answers?.v_safetyBalance === "investigate"
+    ) {
       documents.push(fallConsent(resident, facility));
     }
-    const eolGap = allGaps.some((g) => ["q5_endOfLife", "f_endOfLife", "q6_emergency"].includes(g.questionId));
-    if (eolGap || answers?.q6_emergency || risks.length > 0 || interview?.acuteRisk === "high") documents.push(emergencyPolicy(resident, facility, acc));
+    const eolGap = allGaps.some((g) => ["q5_endOfLife", "f_endOfLife", "q6_emergency", "v_endOfLife"].includes(g.questionId));
+    if (eolGap || answers?.q6_emergency || (answers?.v_endOfLife && answers.v_endOfLife !== "naturalHere") || risks.length > 0 || interview?.acuteRisk === "high") documents.push(emergencyPolicy(resident, facility, acc));
     const clauses = specialClauses(resident, facility, allGaps, fall, scores.medical, acc);
     if (clauses) documents.push(clauses);
   }
@@ -706,6 +962,6 @@ export function judge({ residentName, profile: raw, settings, answers, interview
     wishes,
     documents,
     surveyAnswered: answers !== null,
-    relation: relationRisk({ interview, answers, profile, gaps: allGaps }),
+    relation: relationRisk({ interview, answers, profile, gaps: allGaps, contact: answers ? contactGaps(acc, answers) : undefined }),
   };
 }

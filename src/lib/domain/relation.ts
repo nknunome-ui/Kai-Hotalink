@@ -51,12 +51,15 @@ export function relationRisk({
   answers,
   profile,
   gaps,
+  contact,
 }: {
   interview: Interview | null | undefined;
   answers: SurveyAnswers | null;
   profile: ResidentProfile;
   /** 表示量の設定で絞る前の、すべてのずれ */
   gaps: Gap[];
+  /** 連絡体制のずれ（ご家族の希望 − 施設の体制。V2 アンケートのみ） */
+  contact?: { regular: number; adhoc: number };
 }): RelationRisk {
   const factors: RelationFactor[] = [];
   const missing: string[] = [];
@@ -68,7 +71,10 @@ export function relationRisk({
     demands.includes("reportEveryInjury") ||
     demands.includes("specialTreatment") ||
     demands.includes("zeroRisk") ||
-    answers?.f_reportFrequency === "daily";
+    answers?.f_reportFrequency === "daily" ||
+    answers?.v_regularContact === "daily" ||
+    answers?.v_adhocContact === "diary" ||
+    answers?.v_adhocContact === "anytime";
   if (!interview) {
     missing.push("家族面談の記録がありません（面談で記録すると、ご家族の言動をスコアに入れます）");
   } else {
@@ -109,7 +115,45 @@ export function relationRisk({
     if (answers.f_priority === "absoluteSafety") add("アンケート", "事故が「絶対に」起きない安全管理を一番に望んでいる（転倒＝施設の過失と考えやすい）", 12);
     if (answers.q3_falls === "noInjury") add("アンケート", "ケガが起きないことを強く望んでいる", 10);
 
-    const free = [text(answers.f_reason), text(answers.f_requests), text(answers.q8_pastExperience)].join("\n");
+    // ---- V2 アンケート（v_ で始まる設問）。面談で同じことを記録していれば二重には数えない ----
+    const rel = interview?.familyRelations ?? [];
+    const consult = answers.v_familyConsult;
+    if (consult === "divided" && !rel.includes("othersInterfere")) add("アンケート", "入居の方針について、親族の意見がまだ分かれている", 10);
+    if (consult === "notTold" && !rel.includes("distantRelative")) add("アンケート", "普段関わらない親族に、まだ詳しく話していない（後から反対・クレームが出やすい）", 15);
+    if (consult === "costPending" && !rel.includes("money")) add("アンケート", "費用の分担や方針を、これから親族間で話し合う予定", 10);
+    const reasons = Array.isArray(answers.v_reasons) ? answers.v_reasons : [];
+    if (reasons.includes("early") && !interview?.leaveReasons.includes("early")) add("アンケート", "困る前の「早めの入居」を考えている（介護の苦労が少なく、期待が高くなりやすい）", 10);
+    if (reasons.includes("dissatisfied") && !interview?.leaveReasons.includes("complaint")) add("アンケート", "今（以前）の施設・病院の対応に不満・不安がある", 15);
+    if (answers.v_adhocContact === "anytime") add("アンケート", "夜間・早朝でも、少しの変化で即座に電話してほしいと希望している", 15);
+    if (contact) {
+      const worst = Math.max(contact.regular, contact.adhoc);
+      if (worst >= 2) add("アンケート", "連絡の希望が、施設の連絡体制より2段階以上細かい", 15);
+      else if (worst >= 1) add("アンケート", "連絡の希望が、施設の連絡体制より細かい", 5);
+    }
+    if (answers.v_safetyBalance === "prevention") add("アンケート", "事故が起きないよう「徹底した見守り」を求めている（ゼロリスク志向）", 15);
+    if (answers.v_safetyBalance === "investigate") add("アンケート", "事故のときは原因究明と再発防止策の報告を必ず求めたい（訴訟リスクの予備軍）", 15);
+    if ((answers.v_familyRole === "facility" || answers.v_familyRole === "delegateAll") && !interview?.demands.includes("delegateAll")) {
+      add("アンケート", "通院・買い物なども含め、生活全般を施設に任せたい（お客様意識が強くなりやすい）", 10);
+    }
+    if (answers.v_endOfLife === "familySplit") add("アンケート", "看取り・急変時の方針について、親族の意見がまとまっていない", 10);
+    // 組み合わせ: 介護の経験が少ない ＋ 要求が高い
+    const inexperienced = ["services", "alone", "facility", "hospital"].includes(text(answers.v_caregiver));
+    const demanding =
+      ["small", "diary", "anytime"].includes(text(answers.v_adhocContact)) ||
+      ["prevention", "investigate"].includes(text(answers.v_safetyBalance));
+    if (inexperienced && demanding) add("組み合わせ", "ご家族による介護の経験が少なく、施設への要求が高い（苦労を知らないぶん期待が高くなりやすい）", 10);
+
+    const free = [
+      text(answers.f_reason),
+      text(answers.f_requests),
+      text(answers.q8_pastExperience),
+      text(answers.v_personality),
+      text(answers.v_pastServices),
+      text(answers.v_concerns),
+      ...Object.keys(answers)
+        .filter((k) => k.startsWith("v_") && k.endsWith("_other"))
+        .map((k) => text(answers[k])),
+    ].join("\n");
     const exhausted = EXHAUSTION_WORDS.filter((w) => free.includes(w));
     if (exhausted.length) add("アンケート", `自由記述に介護の負担・限界を表す言葉がある（${exhausted.join("、")}）`, 5);
     const demands = DEMAND_WORDS.filter((w) => free.includes(w));
@@ -152,16 +196,29 @@ export function relationActions(r: Pick<RelationRisk, "signal" | "multiplier">, 
   out.push("入居前の説明は、施設長または管理者が同席して行い、説明した内容と日時を記録に残す");
   const rel = interview?.familyRelations ?? [];
   const dem = interview?.demands ?? [];
-  if (rel.includes("othersInterfere") || rel.includes("distantRelative") || answers?.f_otherFamily === "involved") {
+  if (
+    rel.includes("othersInterfere") ||
+    rel.includes("distantRelative") ||
+    answers?.f_otherFamily === "involved" ||
+    answers?.v_familyConsult === "divided" ||
+    answers?.v_familyConsult === "notTold" ||
+    answers?.v_endOfLife === "familySplit"
+  ) {
     out.push("施設からの連絡と相談の窓口になるキーパーソンを一人に決めてもらい、書面に残す");
   }
-  if (dem.includes("reportEveryInjury") || answers?.f_reportFrequency === "daily") {
+  if (
+    dem.includes("reportEveryInjury") ||
+    answers?.f_reportFrequency === "daily" ||
+    answers?.v_adhocContact === "anytime" ||
+    answers?.v_adhocContact === "diary" ||
+    answers?.v_regularContact === "daily"
+  ) {
     out.push("どんなときに・どの方法で連絡するか（連絡のルール）を文書で取り決め、ご家族の署名をもらう");
   }
-  if (dem.includes("delegateAll") || rel.includes("keyPersonUninvolved")) {
+  if (dem.includes("delegateAll") || rel.includes("keyPersonUninvolved") || answers?.v_familyRole === "facility" || answers?.v_familyRole === "delegateAll") {
     out.push("通院の付き添い・日用品の補充など、ご家族にお願いすることを一覧にして入居前に合意する");
   }
-  if (rel.includes("money")) {
+  if (rel.includes("money") || answers?.v_familyConsult === "costPending") {
     out.push("費用を負担する方と支払い方法を、契約前に書面で確認する");
   }
   if (interview?.leaveReasons.includes("evicted")) {
@@ -170,7 +227,13 @@ export function relationActions(r: Pick<RelationRisk, "signal" | "multiplier">, 
   if (dem.includes("specialTreatment")) {
     out.push("施設で対応できること・できないことを一覧にして説明し、個別対応の範囲を入居前に合意する");
   }
-  if (answers?.f_priority === "absoluteSafety" || answers?.q3_falls === "noInjury" || dem.includes("zeroRisk")) {
+  if (
+    answers?.f_priority === "absoluteSafety" ||
+    answers?.q3_falls === "noInjury" ||
+    dem.includes("zeroRisk") ||
+    answers?.v_safetyBalance === "prevention" ||
+    answers?.v_safetyBalance === "investigate"
+  ) {
     out.push("転倒などを完全には防げないことを説明し、転倒リスク説明・同意書（念書）を交わしてから入居する");
   }
   if (r.multiplier > 1) {

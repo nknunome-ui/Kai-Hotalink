@@ -25,6 +25,8 @@ export const POST = handle(async (req: Request, ctx: RouteContext<"/api/resident
     text("q8_pastExperience"),
     text("f_reason") && `入居を考えた理由：${text("f_reason")}`,
     text("f_requests") && `ご要望：${text("f_requests")}`,
+    text("v_pastServices") && `これまでの病院・施設の対応：${text("v_pastServices")}`,
+    text("v_concerns") && `心配なこと・ご要望：${text("v_concerns")}`,
   ]
     .filter(Boolean)
     .join("\n");

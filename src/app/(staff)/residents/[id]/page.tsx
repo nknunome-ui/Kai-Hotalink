@@ -671,13 +671,17 @@ function SurveyStep({
               q.type === "text"
                 ? (a as string) || "（記入なし）"
                 : (Array.isArray(a) ? a : a ? [a] : []).map((v) => labelOf(questions, q.id, v)).join("、") || "（未回答）";
-            const follow = q.followUp ? (s.answers![q.followUp.id] as string | undefined) : undefined;
+            const follow = q.followUp
+              ? (s.answers![q.followUp.id] as string | undefined)
+              : q.other
+                ? (s.answers![`${q.id}_other`] as string | undefined)
+                : undefined;
             return (
               <div key={q.id} className="px-4 py-3">
                 <dt className="text-[13px] text-ink-soft">{q.text}</dt>
                 <dd className="mt-0.5 text-[14px] font-semibold whitespace-pre-wrap">
                   {shown}
-                  {follow && <span className="mt-1 block font-normal">{follow}</span>}
+                  {follow && <span className="mt-1 block font-normal">{q.other ? `その他：${follow}` : follow}</span>}
                 </dd>
               </div>
             );
