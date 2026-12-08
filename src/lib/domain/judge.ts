@@ -31,6 +31,8 @@ import {
   type GeneratedDocument,
   type Grade,
   type JudgmentResult,
+  type JudgmentSnapshot,
+  type PerceptionRow,
   type Reason,
   type ResidentProfile,
 } from "./types";
@@ -721,6 +723,58 @@ function v2SurveyGaps(
   }
 }
 
+// ---------- レポート用のまとめ ----------
+
+/** 判定したときの状態のまとめと、ご家族の認識と資料の比較（V2 アンケートの回答があれば） */
+export function judgmentSnapshot(p: ResidentProfile, answers: SurveyAnswers | null): JudgmentSnapshot {
+  const needs = neededItems(p.medical).map((m) => (m.night ? `${m.label}（夜間も）` : m.label));
+  const behaviors = BEHAVIORS.filter((b) => p.cognition[b.id]).map((b) => b.label);
+  const risks = acuteRisks(p).map((r) => r.short);
+  const facts = [
+    { label: "年齢", value: p.age === null ? "不明" : `${p.age}歳` },
+    { label: "要介護度", value: CARE_LEVEL_LABELS[p.careLevel] },
+    { label: "認知症の日常生活自立度", value: INDEPENDENCE_LABELS[p.cognition.independence] },
+    { label: "移動", value: `${MOBILITY_LABELS[p.physical.mobility]}（直近1年の転倒 ${p.physical.fallsLastYear}回）` },
+    { label: "医療的ケア", value: needs.length ? needs.join("、") : "なし" },
+    { label: "認知・行動の症状", value: behaviors.length ? behaviors.join("、") : "なし" },
+    { label: "急変・事故のリスク", value: risks.length ? risks.join("、") : "なし" },
+  ];
+
+  const perception: PerceptionRow[] = [];
+  if (answers && Object.keys(answers).some((k) => k.startsWith("v_"))) {
+    const label = (id: string) => answerLabel(id, asText(answers[id])).replace(/（.*?）/g, "");
+    const row = (item: string, id: string, family: number | undefined, actualLevel: number, actual: string, max: number, ends: [string, string]) => {
+      if (family === undefined) return;
+      perception.push({ item, family: label(id), familyLevel: family, actual, actualLevel, max, ends });
+    };
+    const fc = asText(answers.v_careLevel);
+    const famCare = /^[3-7]$/.test(fc) ? Number(fc) : fc === "support" ? 2 : undefined;
+    row("要介護度", "v_careLevel", famCare, p.careLevel, CARE_LEVEL_LABELS[p.careLevel], 7, ["自立", "要介護5"]);
+    row("移動", "v_mobility", V2_FAMILY_MOBILITY[asText(answers.v_mobility)], PROFILE_MOBILITY[p.physical.mobility], MOBILITY_LABELS[p.physical.mobility], 4, ["自立", "寝たきり"]);
+    const tube = (["tubeGastric", "tubeEnteric", "tubeNasal", "ivh"] as const).some((id) => p.medical[id] !== "none");
+    row("食事", "v_eating", V2_FAMILY_EATING[asText(answers.v_eating)], tube ? 3 : p.risk.aspiration ? 1 : 0, tube ? "経管栄養など" : p.risk.aspiration ? "誤嚥・むせ込みあり" : "資料に記載なし", 3, ["自分で", "口以外から"]);
+    const toiletActual =
+      p.medical.urinaryCatheter !== "none" || p.medical.stoma !== "none"
+        ? 3
+        : p.physical.mobility === "bedridden" || p.physical.mobility === "full"
+          ? 2
+          : p.physical.mobility === "partial"
+            ? 1
+            : 0;
+    row("排泄", "v_toilet", V2_FAMILY_TOILET[asText(answers.v_toilet)], toiletActual, ["自立の目安", "一部介助の目安", "おむつ・全介助の目安", "カテーテル・ストーマ"][toiletActual], 3, ["自分で", "管・おむつ"]);
+    row(
+      "もの忘れ",
+      "v_cognition",
+      V2_FAMILY_COGNITION[asText(answers.v_cognition)],
+      PROFILE_COGNITION[p.cognition.independence],
+      `自立度 ${INDEPENDENCE_LABELS[p.cognition.independence]}`,
+      3,
+      ["しっかり", "意思疎通が難しい"],
+    );
+  }
+  return { facts, perception };
+}
+
 export function filterGaps(gaps: Gap[], sensitivity: FacilitySettings["gapSensitivity"]): Gap[] {
   const allowed: GapLevel[] =
     sensitivity === "low" ? ["大"] : sensitivity === "normal" ? ["大", "中"] : ["大", "中", "小"];
@@ -966,5 +1020,6 @@ export function judge({ residentName, profile: raw, settings, answers, interview
     documents,
     surveyAnswered: answers !== null,
     relation: relationRisk({ interview, answers, profile, gaps: allGaps, contact: answers ? contactGaps(acc, answers) : undefined, textFindings }),
+    snapshot: judgmentSnapshot(profile, answers),
   };
 }

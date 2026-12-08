@@ -101,3 +101,14 @@ body {
     page: survey-sheet;
   }
 }
+
+/* 入居判定レポート（A4 横）を印刷するときは、レポートだけを印刷する */
+@page report-sheet {
+  size: A4 landscape;
+  margin: 0;
+}
+@media print {
+  body:has(> .report-print) > :not(.report-print) {
+    display: none !important;
+  }
+}
