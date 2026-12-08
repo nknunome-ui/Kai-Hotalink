@@ -100,7 +100,6 @@ function Header({ record, residentName, facilityName, sub }: PageProps & { sub: 
           <Chip label="入居希望者">{residentName} 様</Chip>
           {facilityName && <Chip label="施設">{facilityName}</Chip>}
           <Chip label="判定日">{dateJa(record.createdAt)}</Chip>
-          <Chip label="判定者">{record.createdBy}</Chip>
           <Chip label="受け入れ設定">v{record.settingsVersion}</Chip>
         </div>
       </div>
