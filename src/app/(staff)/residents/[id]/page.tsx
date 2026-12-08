@@ -608,8 +608,27 @@ function SurveyStep({
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [reason, setReason] = useState<string | null>(null);
   const s = resident.survey;
   const hasDynamic = questions.some((q) => q.dynamic);
+  const waiting = Boolean(s && !s.submittedAt);
+  const issuedAt = s?.issuedAt;
+
+  // 発行済みで回答待ちなら、URL・QR コード・案内をいつでも出せるように取り直す
+  useEffect(() => {
+    if (!waiting) return;
+    let alive = true;
+    api<{ url: string | null; reason: string | null }>(`/api/residents/${resident.id}/survey-link`)
+      .then((r) => {
+        if (!alive) return;
+        setUrl(r.url);
+        setReason(r.url ? null : r.reason);
+      })
+      .catch(() => alive && setReason("URLを読み込めませんでした。画面を読み込み直してください"));
+    return () => {
+      alive = false;
+    };
+  }, [api, resident.id, waiting, issuedAt]);
 
   async function issue() {
     if (s && !confirm("URLを発行し直すと、前のURLは使えなくなります。発行しますか？")) return;
@@ -640,7 +659,7 @@ function SurveyStep({
 
       {url && (
         <div className="mb-4 rounded-2xl border-2 border-brand-soft bg-brand-tint p-3">
-          <p className="mb-2 text-[13px] font-semibold">ご家族に送るURL・QR コード（この画面を閉じると再表示できません）</p>
+          <p className="mb-2 text-[13px] font-semibold">ご家族に送るURL・QR コード</p>
           <div className="flex flex-wrap gap-2">
             <input readOnly value={url} className="min-w-0 flex-1 rounded-xl border-2 border-line bg-sheet px-3 py-1.5 text-[13px]" onFocus={(e) => e.target.select()} />
             <Button
@@ -663,6 +682,7 @@ function SurveyStep({
         </div>
       )}
 
+      {!url && waiting && reason && <p className="mb-4 text-[13px] text-ink-soft">{reason}</p>}
       {error && <div className="mb-4"><Notice tone="alert">{error}</Notice></div>}
 
       <div className="flex flex-wrap gap-3">
