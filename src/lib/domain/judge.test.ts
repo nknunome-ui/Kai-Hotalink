@@ -322,3 +322,22 @@ describe("V2 アンケートの照合", () => {
     expect(withInterview.factors.some((f) => f.text.startsWith("A-4"))).toBe(true);
   });
 });
+
+describe("レポート用のまとめ", () => {
+  it("判定に、状態のまとめとご家族の認識との比較を残す", () => {
+    const p = profile((p) => {
+      p.careLevel = 5;
+      p.physical.mobility = "partial";
+      p.cognition.independence = 4;
+    });
+    const r = judge({ residentName: "", profile: p, settings: settings(), answers: { v_careLevel: "3", v_mobility: "walk", v_cognition: "clear" } });
+    expect(r.snapshot!.facts.find((f) => f.label === "要介護度")?.value).toBe("要介護3");
+    expect(r.snapshot!.perception.map((x) => [x.item, x.familyLevel, x.actualLevel])).toEqual([
+      ["要介護度", 3, 5],
+      ["移動", 0, 2],
+      ["もの忘れ", 0, 2],
+    ]);
+    // V2 アンケートの回答がなければ比較はしない
+    expect(judge({ residentName: "", profile: p, settings: settings(), answers: null }).snapshot!.perception).toEqual([]);
+  });
+});

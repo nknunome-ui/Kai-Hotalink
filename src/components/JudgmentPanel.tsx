@@ -5,6 +5,7 @@ import { buildReport, IMPACT_LABEL, type ReportAction } from "@/lib/domain/repor
 import { SIGNAL_LABELS, type RelationRisk, type RelationSignal } from "@/lib/domain/relation";
 import { CATEGORY_LABELS, GRADE_MEANINGS, type Category, type GeneratedDocument, type Reason } from "@/lib/domain/types";
 import { GradeLantern, gradeColor } from "./GradeLantern";
+import { JudgmentPrintButton } from "./JudgmentPrint";
 import { Button, cx } from "./ui";
 
 const fmt = (iso: string) =>
@@ -81,9 +82,7 @@ export function JudgmentReport({ record, residentName }: { record: JudgmentRecor
               {fmtDate(record.createdAt)} 作成・{record.createdBy}・受け入れ設定 v{record.settingsVersion}
             </p>
           </div>
-          <Button variant="quiet" className="min-h-9 px-4 text-[13px] print:hidden" onClick={() => window.print()}>
-            印刷・PDFで保存
-          </Button>
+          <JudgmentPrintButton record={record} residentName={residentName} />
         </div>
         <div className="mt-4 grid gap-3 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
           <div className="flex items-center gap-4 rounded-2xl bg-paper p-4">

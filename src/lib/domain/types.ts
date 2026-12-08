@@ -265,6 +265,27 @@ export interface JudgmentResult {
   surveyAnswered: boolean;
   /** 判定2: カスハラ発生予測スコア（以前の判定記録には無い） */
   relation?: RelationRisk;
+  /** 判定したときの状態のまとめ（レポートの印刷に使う。以前の判定記録には無い） */
+  snapshot?: JudgmentSnapshot;
+}
+
+/** 判定したときの状態のまとめ */
+export interface JudgmentSnapshot {
+  /** 要介護度・自立度・移動・医療的ケア・症状・急変リスクなど（見出しと値） */
+  facts: { label: string; value: string }[];
+  /** ご家族の認識と資料の比較（0 が軽い。max が一番重い段階） */
+  perception: PerceptionRow[];
+}
+
+export interface PerceptionRow {
+  item: string;
+  family: string;
+  familyLevel: number;
+  actual: string;
+  actualLevel: number;
+  max: number;
+  /** 軽い側・重い側の目盛りの言葉 */
+  ends: [string, string];
 }
 
 /** AI が根拠を示す対象の項目（判定に使う項目。医療的ケアは medical.ts の項目 ID） */
