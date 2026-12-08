@@ -23,7 +23,7 @@ import {
 import { STEP_LABELS, progressOf, type Progress, type StepKey } from "@/lib/domain/progress";
 import type { JudgmentRecord, Resident } from "@/lib/domain/records";
 import { labelOf, type SurveyQuestion } from "@/lib/domain/survey";
-import { findingKey, findingLabel, groupFindings } from "@/lib/domain/textRisk";
+import { findingKey, findingLabel, groupFindings, STRENGTH_LABELS } from "@/lib/domain/textRisk";
 import { BEHAVIORS, emptyProfile, type ResidentProfile } from "@/lib/domain/types";
 
 interface Detail {
@@ -823,7 +823,7 @@ function TextFindings({ resident, busy, onRejudge }: { resident: Resident; busy:
       <summary className="cursor-pointer px-4 py-3 text-[14px] font-bold">自由記述から AI が見つけた点（{groups.length}件）</summary>
       <div className="space-y-2 px-3 pb-3">
         <p className="px-1 text-[12px] text-ink-soft">
-          カスハラ予測スコアに、種類ごとに強さ × 5 点（合計 30 点まで）で入ります。読み違いなら「該当しない」を押してください。判定し直してスコアから外します。
+          カスハラ予測スコアに、種類ごとに 弱 5点・中 10点・強 15点（合計 30 点まで）で入ります。読み違いなら「該当しない」を押してください。判定し直してスコアから外します。
         </p>
         {groups.map((g) => {
           const keys = g.findings.map(findingKey);
@@ -832,7 +832,7 @@ function TextFindings({ resident, busy, onRejudge }: { resident: Resident; busy:
             <div key={g.kind} className={cx("rounded-2xl border-2 bg-sheet p-3 text-[13px]", off ? "border-line opacity-60" : "border-brand-soft")}>
               <p className="flex flex-wrap items-center gap-x-2 font-bold">
                 {findingLabel(g.kind)}
-                <span className="text-[12px] font-normal text-mute">強さ {g.strength}</span>
+                <span className="text-[12px] font-normal text-mute">強さ：{STRENGTH_LABELS[g.strength]}</span>
                 {g.findings.length > 1 && <span className="text-[12px] font-normal text-mute">・{g.findings.length}か所</span>}
                 {off && <span className="rounded-full bg-line px-2 text-[11px] font-normal">該当しない</span>}
               </p>

@@ -44,6 +44,8 @@ export interface TextAnalysis {
 }
 
 export const POINTS_PER_STRENGTH = 5;
+/** 強さの表示（1=弱 2=中 3=強） */
+export const STRENGTH_LABELS: Record<TextFinding["strength"], string> = { 1: "弱", 2: "中", 3: "強" };
 export const MAX_TEXT_POINTS = 30;
 
 /** 所見を見分けるキー（外した所見を、解析し直しても覚えておくため） */
