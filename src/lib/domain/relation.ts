@@ -169,8 +169,9 @@ export function relationRisk({
 
   // ---- 自由記述の AI 解析（強さ × 5 点、合計 30 点まで） ----
   if (textFindings) {
-    for (const { finding: f, points } of findingPoints(textFindings)) {
-      if (points > 0) add("自由記述", `${findingLabel(f.kind)}：「${f.quote}」（${f.source}）`, points);
+    for (const { group, points } of findingPoints(textFindings)) {
+      const quotes = group.findings.map((f) => `「${f.quote}」（${f.source}）`).join("／");
+      if (points > 0) add("自由記述", `${findingLabel(group.kind)}：${quotes}`, points);
     }
   }
 
