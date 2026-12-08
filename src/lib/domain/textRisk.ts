@@ -44,6 +44,8 @@ export interface TextAnalysis {
 }
 
 export const POINTS_PER_STRENGTH = 5;
+/** 強さの表示（1=弱 2=中 3=強） */
+export const STRENGTH_LABELS: Record<TextFinding["strength"], string> = { 1: "弱", 2: "中", 3: "強" };
 export const MAX_TEXT_POINTS = 30;
 
 /** 所見を見分けるキー（外した所見を、解析し直しても覚えておくため） */
@@ -76,16 +78,35 @@ export function normalizeFindings(input: unknown, sources: TextSource[]): TextFi
   return out;
 }
 
-/** 所見ごとの点数（強さ × 5 点）。合計が 30 点を超える分は切り捨てる */
-export function findingPoints(findings: TextFinding[]): { finding: TextFinding; points: number }[] {
+/** 同じ種類の所見をまとめたもの（同じ内容で二重に点数を付けないため） */
+export interface FindingGroup {
+  kind: FindingKind;
+  /** まとめた所見のうち、いちばん強いもの */
+  strength: TextFinding["strength"];
+  findings: TextFinding[];
+}
+
+/** 所見を種類ごとにまとめる（強い順、同じ強さなら件数の多い順） */
+export function groupFindings(findings: TextFinding[]): FindingGroup[] {
+  const groups = new Map<FindingKind, FindingGroup>();
+  for (const f of findings) {
+    const g = groups.get(f.kind);
+    if (g) {
+      g.findings.push(f);
+      g.strength = Math.max(g.strength, f.strength) as TextFinding["strength"];
+    } else groups.set(f.kind, { kind: f.kind, strength: f.strength, findings: [f] });
+  }
+  return [...groups.values()].sort((a, b) => b.strength - a.strength || b.findings.length - a.findings.length);
+}
+
+/** 点数は種類ごとに1回（いちばん強い所見の強さ × 5 点）。合計が 30 点を超える分は切り捨てる */
+export function findingPoints(findings: TextFinding[]): { group: FindingGroup; points: number }[] {
   let left = MAX_TEXT_POINTS;
-  return [...findings]
-    .sort((a, b) => b.strength - a.strength)
-    .map((finding) => {
-      const points = Math.min(left, finding.strength * POINTS_PER_STRENGTH);
-      left -= points;
-      return { finding, points };
-    });
+  return groupFindings(findings).map((group) => {
+    const points = Math.min(left, group.strength * POINTS_PER_STRENGTH);
+    left -= points;
+    return { group, points };
+  });
 }
 
 /** 入居者の記録から、解析にかける自由記述を集める */

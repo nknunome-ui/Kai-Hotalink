@@ -6,12 +6,14 @@ import { getResident, setTextAnalysis } from "@/lib/server/repo";
 export const POST = handle(async (req: Request, ctx: RouteContext<"/api/residents/[id]/text-findings">) => {
   const staff = await requireStaff(req);
   const { id } = await ctx.params;
-  const body = await readJson<{ key?: unknown; dismissed?: unknown }>(req);
+  const body = await readJson<{ key?: unknown; keys?: unknown; dismissed?: unknown }>(req);
   const resident = await getResident(staff.facilityId, id);
   const a = resident.textAnalysis;
-  const key = typeof body.key === "string" ? body.key : "";
-  if (!a || !a.findings.some((f) => findingKey(f) === key)) throw new HttpError(404, "所見が見つかりません");
-  const dismissed = body.dismissed === true ? [...new Set([...a.dismissed, key])] : a.dismissed.filter((k) => k !== key);
+  // 種類ごとにまとめた所見は、まとめて外す／戻す（keys）。1件だけなら key
+  const keys = (Array.isArray(body.keys) ? body.keys : [body.key]).filter((k): k is string => typeof k === "string");
+  const known = new Set((a?.findings ?? []).map(findingKey));
+  if (!a || keys.length === 0 || keys.some((k) => !known.has(k))) throw new HttpError(404, "所見が見つかりません");
+  const dismissed = body.dismissed === true ? [...new Set([...a.dismissed, ...keys])] : a.dismissed.filter((k) => !keys.includes(k));
   await setTextAnalysis(staff.facilityId, id, { ...a, dismissed });
   return Response.json({ textAnalysis: { ...a, dismissed } });
 });

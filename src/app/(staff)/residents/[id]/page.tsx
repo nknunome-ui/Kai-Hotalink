@@ -23,7 +23,7 @@ import {
 import { STEP_LABELS, progressOf, type Progress, type StepKey } from "@/lib/domain/progress";
 import type { JudgmentRecord, Resident } from "@/lib/domain/records";
 import { labelOf, type SurveyQuestion } from "@/lib/domain/survey";
-import { findingKey, findingLabel } from "@/lib/domain/textRisk";
+import { findingKey, findingLabel, groupFindings, STRENGTH_LABELS } from "@/lib/domain/textRisk";
 import { BEHAVIORS, emptyProfile, type ResidentProfile } from "@/lib/domain/types";
 
 interface Detail {
@@ -802,12 +802,14 @@ function TextFindings({ resident, busy, onRejudge }: { resident: Resident; busy:
   const [saving, setSaving] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const a = resident.textAnalysis!;
+  // 同じ種類の所見は1枚にまとめる（点数も種類ごとに1回）
+  const groups = groupFindings(a.findings);
 
-  async function toggle(key: string, dismissed: boolean) {
-    setSaving(key);
+  async function toggle(kind: string, keys: string[], dismissed: boolean) {
+    setSaving(kind);
     setError(null);
     try {
-      await api(`/api/residents/${resident.id}/text-findings`, { method: "POST", body: JSON.stringify({ key, dismissed }) });
+      await api(`/api/residents/${resident.id}/text-findings`, { method: "POST", body: JSON.stringify({ keys, dismissed }) });
       await onRejudge();
     } catch (e) {
       setError(e instanceof Error ? e.message : "変更できませんでした");
@@ -818,29 +820,36 @@ function TextFindings({ resident, busy, onRejudge }: { resident: Resident; busy:
 
   return (
     <details className="mt-5 rounded-2xl bg-paper" open>
-      <summary className="cursor-pointer px-4 py-3 text-[14px] font-bold">自由記述から AI が見つけた点（{a.findings.length}件）</summary>
+      <summary className="cursor-pointer px-4 py-3 text-[14px] font-bold">自由記述から AI が見つけた点（{groups.length}件）</summary>
       <div className="space-y-2 px-3 pb-3">
         <p className="px-1 text-[12px] text-ink-soft">
-          カスハラ予測スコアに、強さ × 5 点（合計 30 点まで）で入ります。読み違いなら「該当しない」を押してください。判定し直してスコアから外します。
+          カスハラ予測スコアに、種類ごとに 弱 5点・中 10点・強 15点（合計 30 点まで）で入ります。読み違いなら「該当しない」を押してください。判定し直してスコアから外します。
         </p>
-        {a.findings.map((f) => {
-          const key = findingKey(f);
-          const off = a.dismissed.includes(key);
+        {groups.map((g) => {
+          const keys = g.findings.map(findingKey);
+          const off = keys.every((k) => a.dismissed.includes(k));
           return (
-            <div key={key} className={cx("rounded-2xl border-2 bg-sheet p-3 text-[13px]", off ? "border-line opacity-60" : "border-brand-soft")}>
+            <div key={g.kind} className={cx("rounded-2xl border-2 bg-sheet p-3 text-[13px]", off ? "border-line opacity-60" : "border-brand-soft")}>
               <p className="flex flex-wrap items-center gap-x-2 font-bold">
-                {findingLabel(f.kind)}
-                <span className="text-[12px] font-normal text-mute">強さ {f.strength}</span>
+                {findingLabel(g.kind)}
+                <span className="text-[12px] font-normal text-mute">強さ：{STRENGTH_LABELS[g.strength]}</span>
+                {g.findings.length > 1 && <span className="text-[12px] font-normal text-mute">・{g.findings.length}か所</span>}
                 {off && <span className="rounded-full bg-line px-2 text-[11px] font-normal">該当しない</span>}
               </p>
-              <p className={cx("mt-1 leading-relaxed", off && "line-through")}>「{f.quote}」</p>
-              <p className="text-[11px] text-mute">{f.source}</p>
+              <ul className="mt-1 space-y-1.5">
+                {g.findings.map((f) => (
+                  <li key={findingKey(f)}>
+                    <p className={cx("leading-relaxed", off && "line-through")}>「{f.quote}」</p>
+                    <p className="text-[11px] text-mute">{f.source}</p>
+                  </li>
+                ))}
+              </ul>
               <Button
                 variant="quiet"
                 className="mt-1.5 min-h-8 px-3 text-[12px]"
-                busy={saving === key}
-                disabled={busy || (saving !== null && saving !== key)}
-                onClick={() => toggle(key, !off)}
+                busy={saving === g.kind}
+                disabled={busy || (saving !== null && saving !== g.kind)}
+                onClick={() => toggle(g.kind, keys, !off)}
               >
                 {off ? "スコアに戻す" : "該当しない"}
               </Button>

@@ -23,9 +23,14 @@ describe("自由記述の AI 解析", () => {
     expect(out).toEqual([{ kind: "blame", strength: 3, quote: "前の施設は対応が悪く", source: "アンケート問14" }]);
   });
 
-  it("点数は強さ × 5 点、合計 30 点まで。外した所見は数えない", () => {
+  it("点数は種類ごとに1回（いちばん強い所見の強さ × 5 点）、合計 30 点まで。外した所見は数えない", () => {
     const list = [f("aggressive", 3, "a"), f("excessive", 3, "b"), f("zeroRisk", 2, "c"), f("money", 1, "d")];
     expect(findingPoints(list).map((x) => x.points)).toEqual([15, 15, 0, 0]);
+    // 同じ種類が2か所あっても1回だけ
+    const same = findingPoints([f("selfRefusal", 2, "帰宅願望が強い"), f("selfRefusal", 1, "納得しているか不明")]);
+    expect(same).toHaveLength(1);
+    expect(same[0]).toMatchObject({ points: 10, group: { kind: "selfRefusal", strength: 2 } });
+    expect(same[0].group.findings).toHaveLength(2);
     const analysis = { at: "", model: "mock", hash: "", findings: list, dismissed: [findingKey(list[0])] };
     expect(activeFindings(analysis).map((x) => x.quote)).toEqual(["b", "c", "d"]);
   });
