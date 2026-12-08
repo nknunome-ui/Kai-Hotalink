@@ -15,6 +15,7 @@ import type { TextAnalysis } from "@/lib/domain/textRisk";
 import type { FacilitySettings, JudgmentResult } from "@/lib/domain/types";
 import { db } from "./firebaseAdmin";
 import { HttpError, type Staff } from "./http";
+import { seal, unseal } from "./sealed";
 
 // データは施設ごとに facilities/{facilityId} の下に分けて保存する。
 // すべての読み書きはこのサーバー経由で行い、施設IDは認証トークンから取る。
@@ -25,15 +26,17 @@ const now = () => new Date().toISOString();
 const SURVEY_DAYS = 14;
 
 type StoredResident = Omit<Resident, "id" | "survey"> & {
-  survey: (SurveyState & { tokenHash: string }) | null;
+  /** tokenSealed: URL を画面に出し直すための、暗号化したトークン（以前に発行したものには無い） */
+  survey: (SurveyState & { tokenHash: string; tokenSealed?: string }) | null;
 };
 
 function toResident(id: string, data: StoredResident): Resident {
   const { survey, ...rest } = data;
   let publicSurvey: SurveyState | null = null;
   if (survey) {
-    const { tokenHash: _omit, ...s } = survey;
+    const { tokenHash: _omit, tokenSealed: _sealed, ...s } = survey;
     void _omit;
+    void _sealed;
     publicSurvey = s;
   }
   // 入居者の状態は、以前の形（医療的ケアの項目が少ない形）で保存されていても新しい形に読み替える
@@ -189,7 +192,7 @@ export async function removeDocument(fid: string, rid: string, path: string): Pr
 
 const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
 
-/** 推測できないトークンを発行する。DB にはハッシュだけを保存する。 */
+/** 推測できないトークンを発行する。DB には照合用のハッシュと、画面に出し直すための暗号化したトークンを保存する。 */
 export async function issueSurveyToken(fid: string, rid: string, questionIds: string[]): Promise<string> {
   const stored = await getStored(fid, rid);
   const token = randomBytes(24).toString("base64url");
@@ -205,6 +208,7 @@ export async function issueSurveyToken(fid: string, rid: string, questionIds: st
   });
   const survey: StoredResident["survey"] = {
     tokenHash,
+    tokenSealed: seal(token),
     issuedAt: issuedAt.toISOString(),
     expiresAt: expiresAt.toISOString(),
     submittedAt: null,
@@ -216,6 +220,20 @@ export async function issueSurveyToken(fid: string, rid: string, questionIds: st
   batch.update(residents(fid).doc(rid), { survey, updatedAt: survey.issuedAt });
   await batch.commit();
   return token;
+}
+
+/**
+ * 発行済みのアンケートのトークン（URL を出し直すため）。
+ * 回答済み・期限切れ・以前の形で発行したもの（暗号化したトークンが無い）は null。
+ */
+export async function currentSurveyToken(fid: string, rid: string): Promise<{ token: string | null; reason?: string }> {
+  const s = (await getStored(fid, rid)).survey;
+  if (!s) return { token: null, reason: "まだ発行していません" };
+  if (s.submittedAt) return { token: null, reason: "回答済みです" };
+  if (new Date(s.expiresAt) < new Date()) return { token: null, reason: "有効期限が切れています。発行し直してください" };
+  const token = s.tokenSealed ? unseal(s.tokenSealed) : null;
+  if (!token) return { token: null, reason: "以前に発行したURLは再表示できません。必要なら発行し直してください" };
+  return { token };
 }
 
 export interface SurveyContext {

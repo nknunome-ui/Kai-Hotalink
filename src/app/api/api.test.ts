@@ -262,6 +262,22 @@ describe("入居判定の通しの流れ", () => {
     expect((await textFindings.POST(req("staff-b", { key, dismissed: false }), params({ id }))).status).toBe(404);
   });
 
+  it("発行済みの URL は、あとから何度でも表示できる（DB にはトークンをそのまま保存しない）", async () => {
+    const id = await newResident();
+    const empty = await json(await surveyLink.GET(req("staff-a"), params({ id })));
+    expect(empty.body).toEqual({ url: null, reason: "まだ発行していません" });
+    const issued = await json(await surveyLink.POST(req("staff-a", {}), params({ id })));
+    const again = await json(await surveyLink.GET(req("staff-a"), params({ id })));
+    expect(again.body.url).toBe(issued.body.url);
+    const token = issued.body.url.split("/survey/")[1];
+    expect(JSON.stringify(state.mem.store)).not.toContain(token);
+    // ほかの施設のスタッフには出さない
+    expect((await surveyLink.GET(req("staff-b"), params({ id }))).status).toBe(404);
+    // 以前の形で発行したもの（暗号化したトークンが無い）は出せない
+    for (const [k, v] of state.mem.store) if (k.endsWith(`/residents/${id}`)) delete (v.survey as Record<string, unknown>).tokenSealed;
+    expect((await json(await surveyLink.GET(req("staff-a"), params({ id })))).body.url).toBeNull();
+  });
+
   it("発行し直すと古いURLは使えない・期限切れは 410", async () => {
     const id = await newResident();
     const first = (await json(await surveyLink.POST(req("staff-a", {}), params({ id })))).body.url.split("/survey/")[1];
