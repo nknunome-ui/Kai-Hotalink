@@ -19,9 +19,12 @@ export function JudgmentSummary({ record, fresh }: { record: JudgmentRecord; fre
   const required = report.actions.filter((a) => a.required && a.kind !== "next").length;
   return (
     <div className="space-y-4">
-      <GradeLantern grade={r.grade} animate={fresh} />
-      {r.relation && <SignalPill risk={r.relation} />}
-      <p className="text-[15px] leading-relaxed">{report.headline}</p>
+      <div>
+        <p className="mb-2 text-[12px] font-bold text-ink-soft">判定1　医療・介護面の受け入れ</p>
+        <GradeLantern grade={r.grade} animate={fresh} />
+        <p className="mt-3 text-[15px] leading-relaxed">{report.headline}</p>
+      </div>
+      {r.relation && <SignalBig risk={r.relation} />}
       <ul className="flex flex-wrap gap-2 text-[13px]">
         <li className="rounded-full bg-paper px-3 py-1">
           問題点 <b>{report.problems.length}</b>件
@@ -331,12 +334,34 @@ const SIGNAL_COLORS: Record<RelationSignal, string> = {
 };
 const SIGNAL_DOT: Record<RelationSignal, string> = { safe: "🟢", caution: "🟡", danger: "🔴" };
 
-function SignalPill({ risk }: { risk: RelationRisk }) {
+/** 判定2（カスハラ予測）を、判定1 と同じ大きさで出す */
+const SIGNAL_MEANINGS: Record<RelationSignal, string> = {
+  safe: "関係づくりで大きく気をつける点はない",
+  caution: "入居前の説明と取り決めを丁寧に",
+  danger: "受け入れ前に施設内で検討する",
+};
+function SignalBig({ risk }: { risk: RelationRisk }) {
   return (
-    <p className="inline-flex items-center gap-2 rounded-full bg-paper px-3 py-1 text-[14px]">
-      <span aria-hidden>{SIGNAL_DOT[risk.signal]}</span>
-      カスハラ予測 <b>{SIGNAL_LABELS[risk.signal]}</b>（{risk.score}点）
-    </p>
+    <div className="border-t border-line pt-4">
+      <p className="mb-2 text-[12px] font-bold text-ink-soft">判定2　カスハラ発生予測</p>
+      <div className="flex items-center gap-5">
+        <span
+          className="inline-flex size-24 shrink-0 flex-col items-center justify-center rounded-full text-white shadow-card"
+          style={{ background: SIGNAL_COLORS[risk.signal] }}
+          aria-hidden
+        >
+          <span className="text-[34px] leading-none font-bold">{risk.score}</span>
+          <span className="mt-0.5 text-[11px] opacity-90">/ 100点</span>
+        </span>
+        <div>
+          <p className="text-[20px] leading-snug font-bold">{SIGNAL_LABELS[risk.signal]}</p>
+          <p className="text-[14px] text-ink-soft">{SIGNAL_MEANINGS[risk.signal]}</p>
+        </div>
+        <span className="sr-only">
+          カスハラ予測 {SIGNAL_LABELS[risk.signal]}（{risk.score}点）
+        </span>
+      </div>
+    </div>
   );
 }
 
