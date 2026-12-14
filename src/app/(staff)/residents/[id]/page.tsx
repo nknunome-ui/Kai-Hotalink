@@ -812,7 +812,7 @@ function JudgeStep({
   }
 
   return (
-    <aside id="step-judge" className="scroll-mt-6 lg:sticky lg:top-6 lg:self-start">
+    <aside id="step-judge" className="scroll-mt-6 lg:self-start">
       <div
         className={cx(
           "rounded-3xl border-2 bg-sheet p-5 shadow-card",
