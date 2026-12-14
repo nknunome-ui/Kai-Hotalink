@@ -28,6 +28,9 @@ vi.mock("@/lib/server/firebaseAdmin", () => ({
       download: async () => [Buffer.from("dummy")],
       delete: async () => void state.files.delete(path),
     }),
+    deleteFiles: async ({ prefix }: { prefix: string }) => {
+      for (const k of [...state.files.keys()]) if (k.startsWith(prefix)) state.files.delete(k);
+    },
   }),
 }));
 
@@ -276,6 +279,19 @@ describe("入居判定の通しの流れ", () => {
     // 以前の形で発行したもの（暗号化したトークンが無い）は出せない
     for (const [k, v] of state.mem.store) if (k.endsWith(`/residents/${id}`)) delete (v.survey as Record<string, unknown>).tokenSealed;
     expect((await json(await surveyLink.GET(req("staff-a"), params({ id })))).body.url).toBeNull();
+  });
+
+  it("入居者の削除: 管理者だけが、名前を確かめてから、判定・アンケートの URL ごと消せる", async () => {
+    const id = await newResident("admin-a", "削除 太郎");
+    await resident.PATCH(req("admin-a", { profile: { careLevel: 3 } }, "PATCH"), params({ id }));
+    await judgeRoute.POST(req("admin-a", {}), params({ id }));
+    const token = (await json(await surveyLink.POST(req("admin-a", {}), params({ id })))).body.url.split("/survey/")[1];
+    expect((await resident.DELETE(req("staff-a", { confirmName: "削除 太郎" }, "DELETE"), params({ id }))).status).toBe(403);
+    expect((await resident.DELETE(req("admin-a", { confirmName: "削除" }, "DELETE"), params({ id }))).status).toBe(400);
+    expect((await resident.DELETE(req("admin-a", { confirmName: " 削除 太郎 " }, "DELETE"), params({ id }))).status).toBe(200);
+    expect((await resident.GET(req("admin-a"), params({ id }))).status).toBe(404);
+    expect([...state.mem.store.keys()].some((k) => k.includes(`/residents/${id}`))).toBe(false);
+    expect((await survey.GET(req(null), params({ token }))).status).toBe(404);
   });
 
   it("発行し直すと古いURLは使えない・期限切れは 410", async () => {
