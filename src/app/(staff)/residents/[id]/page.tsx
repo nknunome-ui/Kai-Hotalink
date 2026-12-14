@@ -1,7 +1,7 @@
 "use client";
 import { ref, uploadBytes } from "firebase/storage";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { JudgmentReport, JudgmentSummary } from "@/components/JudgmentPanel";
 import { ProfileForm } from "@/components/ProfileForm";
@@ -78,12 +78,68 @@ export default function ResidentPage() {
             <ProfileStep key={r.extraction?.at ?? "manual"} resident={r} progress={progress} onChange={load} />
             <InterviewStep key={r.interview?.recordedAt ?? "new"} resident={r} progress={progress} onChange={load} />
             <SurveyStep resident={r} questions={data.questions} progress={progress} onChange={load} />
+            {me.role === "admin" && <DeleteResident resident={r} />}
           </div>
           <JudgeStep resident={r} judgments={data.judgments} progress={progress} onChange={load} />
         </div>
       </div>
       {latest && <JudgmentReport record={latest} residentName={r.name} />}
     </div>
+  );
+}
+
+/** 入居者の削除（施設の管理者のみ）。元に戻せないので、名前を入力してから消す */
+function DeleteResident({ resident }: { resident: Resident }) {
+  const { api } = useAuth();
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const matches = name.trim() === resident.name.trim();
+
+  async function remove(e: React.FormEvent) {
+    e.preventDefault();
+    if (!matches) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api(`/api/residents/${resident.id}`, { method: "DELETE", body: JSON.stringify({ confirmName: name }) });
+      router.replace("/residents");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "削除できませんでした");
+      setBusy(false);
+    }
+  }
+
+  if (!open) {
+    return (
+      <div className="mb-5 text-right">
+        <button type="button" className="text-[13px] text-alert hover:underline" onClick={() => setOpen(true)}>
+          この入居者を削除
+        </button>
+      </div>
+    );
+  }
+  return (
+    <form onSubmit={remove} className="mb-5 space-y-3 rounded-3xl border-2 border-alert/40 bg-alert-soft p-5">
+      <p className="text-[15px] font-bold text-alert">「{resident.name}」さんを削除します。元に戻せません。</p>
+      <p className="text-[13px] leading-relaxed">
+        資料ファイル・状態の確認・家族面談・家族アンケートの回答・判定の記録がすべて消えます。発行済みのアンケートのURLも使えなくなります。
+      </p>
+      <Field label={`確認のため、お名前「${resident.name}」を入力してください`}>
+        <Input value={name} onChange={(e) => setName(e.target.value)} />
+      </Field>
+      {error && <Notice tone="alert">{error}</Notice>}
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" variant="danger" busy={busy} disabled={!matches} className="border-2 border-alert">
+          削除する
+        </Button>
+        <Button type="button" variant="quiet" onClick={() => setOpen(false)}>
+          やめる
+        </Button>
+      </div>
+    </form>
   );
 }
 

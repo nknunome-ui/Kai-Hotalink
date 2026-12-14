@@ -13,7 +13,7 @@ import type {
 import type { SurveyAnswers } from "@/lib/domain/survey";
 import type { TextAnalysis } from "@/lib/domain/textRisk";
 import type { FacilitySettings, JudgmentResult } from "@/lib/domain/types";
-import { db } from "./firebaseAdmin";
+import { bucket, db } from "./firebaseAdmin";
 import { HttpError, type Staff } from "./http";
 import { seal, unseal } from "./sealed";
 
@@ -166,6 +166,16 @@ export async function updateResident(fid: string, rid: string, patch: ResidentPa
 export async function setTextAnalysis(fid: string, rid: string, analysis: TextAnalysis): Promise<void> {
   await getStored(fid, rid);
   await residents(fid).doc(rid).update({ textAnalysis: analysis });
+}
+
+/**
+ * 入居者を削除する（元に戻せない）。判定の記録・資料ファイル・アンケートの URL もまとめて消す。
+ */
+export async function deleteResident(fid: string, rid: string): Promise<void> {
+  const stored = await getStored(fid, rid);
+  if (stored.survey?.tokenHash) await db().collection("surveyTokens").doc(stored.survey.tokenHash).delete();
+  await bucket().deleteFiles({ prefix: `facilities/${fid}/residents/${rid}/` });
+  await db().recursiveDelete(residents(fid).doc(rid));
 }
 
 export async function addDocument(fid: string, rid: string, doc: StoredDocument): Promise<Resident> {
