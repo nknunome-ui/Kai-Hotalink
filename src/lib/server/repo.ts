@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
-import { defaultSettings, sanitizeAcceptance } from "@/lib/domain/presets";
+import { defaultSettings, sanitizeAcceptance, upgradeWeights } from "@/lib/domain/presets";
 import { normalizeEvidence, normalizeProfile } from "@/lib/domain/profile";
 import type {
   JudgmentRecord,
@@ -71,6 +71,7 @@ export async function getSettings(fid: string): Promise<SettingsRecord> {
       ...defaultSettings(),
       ...data.settings,
       acceptance: data.settings.acceptance ? sanitizeAcceptance(data.settings.acceptance) : defaultSettings().acceptance,
+      weights: upgradeWeights(data.settings.weights) ?? defaultSettings().weights,
     },
     version: data.settingsVersion ?? 0,
     updatedAt: data.updatedAt ?? null,

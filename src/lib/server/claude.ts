@@ -410,7 +410,8 @@ function mockExtract(notes: string): ExtractionResult {
   else if (has("認知症")) p.cognition.independence = has("重度") ? 6 : has("中等度") ? 4 : 2;
   const BEHAVIOR_WORDS: [BehaviorId, string[]][] = [
     ["wandering", ["徘徊"]],
-    ["aggression", ["暴言", "暴力"]],
+    ["aggression", ["暴言", "威圧", "怒鳴"]],
+    ["violence", ["暴力", "叩く", "蹴る", "噛む"]],
     ["careRefusal", ["拒否"]],
     ["nightDisturbance", ["昼夜逆転", "不穏"]],
     ["uncleanBehavior", ["弄便", "不潔行為"]],

@@ -101,7 +101,8 @@ export function relationRisk({
     }
 
     // 特別な組み合わせ: ご家族の要求が高い ＋ ご本人に暴言・暴力がある
-    const aggression = interview.bpsd.includes("aggression") || profile.cognition.aggression;
+    const aggression =
+      interview.bpsd.includes("aggression") || interview.bpsd.includes("violence") || profile.cognition.aggression || profile.cognition.violence;
     if (highDemand && aggression) add("組み合わせ", "ご家族の要求が高く、ご本人に暴言・暴力がある（現場の負担と苦情が重なりやすい）", 20);
     // 急変・事故が多い ＋ 都度の報告を求める
     const acute = interview.acuteRisk === "high" || ACUTE_RISK_ITEMS.filter((r) => profile.risk[r.id]).length >= 2;
