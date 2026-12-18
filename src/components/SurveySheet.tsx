@@ -127,7 +127,7 @@ function Sheet({ url, qr, residentName, expiresAt, facilityName, desk, phone, pe
           <div className="min-w-0 space-y-[2mm]">
             <p>お手持ちのスマートフォンやタブレットのカメラで、左のQRコードを読み取り、専用フォームよりご回答をお願いいたします。</p>
             <p>
-              所要時間：約10分程度
+              所要時間：約30分
               {expiresAt && (
                 <>
                   <br />
