@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { judge, knockouts, categoryScores, filterGaps } from "./judge";
 import { defaultSettings, PRESETS, validateSettings } from "./presets";
 import { buildSurveyV1, surveyByIds, validateAnswers } from "./survey";
-import { emptyInterview } from "./interview";
+import { emptyInterview, interviewChecklist } from "./interview";
 import { emptyProfile, type ResidentProfile } from "./types";
 
 function profile(patch: (p: ResidentProfile) => void): ResidentProfile {
@@ -339,5 +339,34 @@ describe("レポート用のまとめ", () => {
     ]);
     // V2 アンケートの回答がなければ比較はしない
     expect(judge({ residentName: "", profile: p, settings: settings(), answers: null }).snapshot!.perception).toEqual([]);
+  });
+});
+
+describe("2026年12月の変更: 暴言と暴力を分ける・認知・行動の重み", () => {
+  it("暴力は暴言の倍の6点。初期設定ではどちらも受け入れない", () => {
+    expect(categoryScores(profile((p) => (p.cognition.aggression = true))).cognition).toBe(3);
+    expect(categoryScores(profile((p) => (p.cognition.violence = true))).cognition).toBe(6);
+    const r = judge({ residentName: "", profile: profile((p) => (p.cognition.violence = true)), settings: settings(), answers: null });
+    expect(r.reasons[0]).toMatchObject({ impact: "knockout", text: "暴力への対応が難しい" });
+  });
+
+  it("認知・行動は 1.5 倍の重さで総合リスク点に入る", () => {
+    // 身体 6・認知 6 → (6 + 6×1.5) ÷ 35 × 100 = 43
+    const p = profile((p) => {
+      p.physical.mobility = "supervision";
+      p.physical.fallsLastYear = 2;
+      p.cognition.independence = 4;
+      p.cognition.wandering = true;
+    });
+    expect(judge({ residentName: "", profile: p, settings: settings(), answers: null }).riskScore).toBe(43);
+  });
+});
+
+describe("面談でご家族に確認すること（レポート用）", () => {
+  it("面談の画面と同じ確認事項を、判定の記録にも残す", () => {
+    const p = profile((p) => (p.physical.fallsLastYear = 2));
+    const r = judge({ residentName: "", profile: p, settings: settings(), answers: null, uncertain: ["服薬の詳細が不明"] });
+    expect(r.snapshot!.checklist).toEqual(interviewChecklist(p, ["服薬の詳細が不明"]));
+    expect(r.snapshot!.checklist).toContain("服薬の詳細が不明");
   });
 });

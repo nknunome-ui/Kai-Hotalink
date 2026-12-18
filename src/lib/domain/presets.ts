@@ -18,20 +18,20 @@ export const PRESETS: Record<
 > = {
   standard: {
     label: "標準",
-    description: "医療・身体・認知を同じ重さで見る",
-    weights: { medical: 1, physical: 1, cognition: 1 },
+    description: "認知・行動を 1.5 倍の重さで見る（医療・身体は 1）",
+    weights: { medical: 1, physical: 1, cognition: 1.5 },
     thresholds: { a: 20, b: 40, c: 60 },
   },
   medical: {
     label: "医療重視",
     description: "医療的ケアに強い施設向け。医療項目の重みを下げる",
-    weights: { medical: 0.6, physical: 1, cognition: 1 },
+    weights: { medical: 0.6, physical: 1, cognition: 1.5 },
     thresholds: { a: 20, b: 40, c: 60 },
   },
   dementia: {
     label: "認知症ケア重視",
     description: "認知症ケアに強い施設向け。認知・行動項目の重みを下げる",
-    weights: { medical: 1, physical: 1, cognition: 0.6 },
+    weights: { medical: 1, physical: 1, cognition: 0.9 },
     thresholds: { a: 20, b: 40, c: 60 },
   },
 };
@@ -80,6 +80,8 @@ function behaviorsOf(a: Record<string, unknown>): Acceptance["behaviors"] {
   const m = (a.behaviors && typeof a.behaviors === "object" ? a.behaviors : {}) as Record<string, unknown>;
   const out = allBehaviors("yes");
   for (const id of BEHAVIOR_IDS) out[id] = acceptOf(m[id], "yes");
+  // 以前の「暴言・暴力」を「暴言・威圧的な言動」と「暴力」に分けた。暴力は、以前の暴言・暴力の設定を引き継ぐ
+  if (m.violence === undefined) out.violence = acceptOf(a.behaviors ? m.aggression : a.acceptsAggression, "no");
   // 以前の形: 徘徊・暴言暴力だけ受け入れの可否があった
   if (!a.behaviors) {
     out.wandering = acceptOf(a.acceptsWandering, "yes");
@@ -120,10 +122,25 @@ export function defaultAcceptance(): Acceptance {
     acceptsBedridden: "yes",
     // 自立〜Ⅳ を受け入れ、M（専門医療が必要）は受け入れない
     independenceLevels: levelsUpTo(7, 6) as Acceptance["independenceLevels"],
-    behaviors: { ...allBehaviors("yes"), aggression: "no" },
+    behaviors: { ...allBehaviors("yes"), aggression: "no", violence: "no" },
     regularContact: "monthly",
     adhocContact: "moderate",
   };
+}
+
+/**
+ * 2026年12月に、認知・行動の重みを 1.5 倍にした。以前の初期値のまま保存されている重みは、新しい初期値に読み替える
+ * （施設が自分で変えた重みはそのまま）。
+ */
+const OLD_PRESET_WEIGHTS: [Weights, Weights][] = [
+  [{ medical: 1, physical: 1, cognition: 1 }, PRESETS.standard.weights],
+  [{ medical: 0.6, physical: 1, cognition: 1 }, PRESETS.medical.weights],
+  [{ medical: 1, physical: 1, cognition: 0.6 }, PRESETS.dementia.weights],
+];
+export function upgradeWeights(w: Weights | undefined): Weights | undefined {
+  if (!w) return w;
+  const hit = OLD_PRESET_WEIGHTS.find(([o]) => o.medical === w.medical && o.physical === w.physical && o.cognition === w.cognition);
+  return hit ? { ...hit[1] } : w;
 }
 
 export function defaultSettings(facilityName = ""): FacilitySettings {

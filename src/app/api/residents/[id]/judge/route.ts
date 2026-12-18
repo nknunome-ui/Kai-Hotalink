@@ -72,6 +72,7 @@ export const POST = handle(async (req: Request, ctx: RouteContext<"/api/resident
     answers,
     interview: resident.interview,
     textFindings: analysis ? activeFindings(analysis) : undefined,
+    uncertain: resident.extraction?.uncertain ?? [],
   });
   const record = await saveJudgment(staff, id, result, version, pastSummary);
   return Response.json({ judgment: record });

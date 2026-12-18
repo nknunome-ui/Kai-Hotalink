@@ -94,3 +94,13 @@ describe("入居者の状態の読み替え", () => {
     expect(normalizeProfile({ cognition: { independence: 5 } }).cognition.independence).toBe(5);
   });
 });
+
+describe("2026年12月の設定の読み替え", () => {
+  it("以前の「暴言・暴力」の受け入れ設定は、暴力にも引き継ぐ。以前の初期値の重みは新しい初期値にする", async () => {
+    const { upgradeWeights } = await import("./presets");
+    expect(sanitizeAcceptance({ behaviors: { aggression: "review" } }).behaviors).toMatchObject({ aggression: "review", violence: "review" });
+    expect(sanitizeAcceptance({ acceptsAggression: true }).behaviors).toMatchObject({ aggression: "yes", violence: "yes" });
+    expect(upgradeWeights({ medical: 1, physical: 1, cognition: 1 })).toEqual({ medical: 1, physical: 1, cognition: 1.5 });
+    expect(upgradeWeights({ medical: 2, physical: 1, cognition: 1 })).toEqual({ medical: 2, physical: 1, cognition: 1 });
+  });
+});

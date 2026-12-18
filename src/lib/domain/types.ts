@@ -74,7 +74,8 @@ export const LEGACY_DEMENTIA_TO_INDEPENDENCE: IndependenceLevel[] = [0, 2, 4, 6,
 /** 認知・行動面の症状（BPSD・行動上の課題）。状態の確認（ステップ2）と家族面談（B-2）で同じ一覧を使う。
  *  points は判定の「認知・行動」の点数 */
 export const BEHAVIORS = [
-  { id: "aggression", label: "暴言・暴力", points: 3, hint: "罵倒、叩く・蹴る・噛むなど、介護者や他の人への攻撃" },
+  { id: "aggression", label: "暴言・威圧的な言動", points: 3, hint: "罵倒、怒鳴る、脅すなど、言葉や態度での攻撃（手は出ない）" },
+  { id: "violence", label: "暴力（叩く・蹴るなど）", points: 6, hint: "叩く・蹴る・噛む・つねる・物を投げるなど、身体への攻撃" },
   { id: "wandering", label: "徘徊・離設", points: 2, hint: "歩き回る、無断で外に出ようとする、帰宅願望で出ていこうとする" },
   { id: "careRefusal", label: "介護拒否", points: 1, hint: "入浴・更衣・排泄・服薬などを強く拒む" },
   { id: "uncleanBehavior", label: "不潔行為", points: 1, hint: "弄便、おむつ外し、トイレ以外での排泄" },
@@ -275,6 +276,10 @@ export interface JudgmentSnapshot {
   facts: { label: string; value: string }[];
   /** ご家族の認識と資料の比較（0 が軽い。max が一番重い段階） */
   perception: PerceptionRow[];
+  /** 面談でご家族に確認すること（面談の画面に出ているものと同じ。以前の判定記録には無い） */
+  checklist?: string[];
+  /** 家族面談を記録した日時（記録がなければ無い） */
+  interviewedAt?: string;
 }
 
 export interface PerceptionRow {

@@ -9,9 +9,10 @@ import { CATEGORY_LABELS, GRADE_MEANINGS, type Category, type Grade, type Percep
 import { SIGNAL_STYLE } from "./signalColors";
 import { Button } from "./ui";
 
-// 入居判定レポートの印刷・PDF（A4 横・2ページ）。
-// 1ページ目は一目で分かるまとめ（判定・状態・カスハラ予測・ご家族とのずれ・受け入れ前のチェックポイント）、
-// 2ページ目は詳しい内容（問題点・やること・ずれ・ご家族の希望）。
+// 入居判定レポートの印刷・PDF（A4 横・2枚。表裏に印刷してもよい）。
+// 施設の入居判定の会議で、これを見ながら話せるように、必要なことをすべて2枚に載せる。
+// 1枚目: 判定・状態・カスハラ予測・ご家族の認識との比較・受け入れ前のチェックポイント
+// 2枚目: 面談でご家族に確認すること・事前にご家族に伝えるべき点・問題点（すべて）・そのほかのやること・ご家族の希望
 
 const GRADE_COLORS: Record<Grade, string> = { A: "#2f7d55", B: "#5e8c1f", C: "#b07d06", D: "#c8452b", E: "#9b2f3f" };
 
@@ -51,9 +52,9 @@ export function JudgmentPrintButton({ record, residentName }: { record: Judgment
             <div className="mx-auto max-w-[1180px] rounded-3xl bg-paper p-5 shadow-card sm:p-6">
               <div className="flex flex-wrap items-center gap-3">
                 <div className="min-w-0 flex-1">
-                  <h2 className="text-[18px] font-bold">入居判定レポート（A4 横・2ページ）</h2>
+                  <h2 className="text-[18px] font-bold">入居判定レポート（A4 横・2枚）</h2>
                   <p className="text-[13px] text-ink-soft">
-                    印刷するか、印刷の画面で送信先を「PDFに保存」にしてください。施設内の資料です。ご家族には渡さないでください。
+                    A4 横で印刷します（両面印刷にすると1枚の表裏になります）。PDF にするときは送信先を「PDFに保存」にします。施設内の資料です。ご家族には渡さないでください。
                   </p>
                 </div>
                 <Button onClick={() => window.print()}>印刷・PDFに保存</Button>
@@ -141,19 +142,20 @@ function Footer({ page }: { page: number }) {
 
 const sheet = "flex h-[210mm] w-[297mm] flex-col overflow-hidden bg-[#fffaf4] pb-[4mm] text-[8.5pt] leading-[1.55] text-[#3b302a] [break-after:page] [page:report-sheet]";
 
-// ---------- 1ページ目: まとめ ----------
+// ---------- 1枚目: 判定とまとめ ----------
 
 function SummaryPage(props: PageProps) {
   const r = props.record.result;
   const report = buildReport(r);
   const color = GRADE_COLORS[r.grade];
-  const required = report.actions.filter((a) => a.required && a.kind !== "next");
+  // ご家族に説明すること（explain）は「事前に伝えるべき点」に詳しく出すので、ここでは重ねて出さない
+  const required = report.actions.filter((a) => a.required && a.kind !== "next" && a.kind !== "explain");
   const snapshot = r.snapshot;
   const rel = r.relation;
 
   return (
     <article className={sheet}>
-      <Header {...props} sub="まとめ" />
+      <Header {...props} sub="1　判定とまとめ" />
       <div className="grid min-h-0 flex-1 grid-cols-[78mm_minmax(0,1fr)_92mm] grid-rows-[minmax(0,1.25fr)_minmax(0,1fr)] gap-[4mm] px-[8mm] pt-[4mm]">
         {/* 判定結果 */}
         <Card title="判定1　医療・介護面の受け入れ">
@@ -205,7 +207,7 @@ function SummaryPage(props: PageProps) {
               </li>
             ))}
             {report.problems.length === 0 && <li className="text-[#7d6c60]">大きな問題は見つかりませんでした。</li>}
-            {report.problems.length > 4 && <li className="text-[7.5pt] text-[#7d6c60]">ほか {report.problems.length - 4} 件（2ページ目）</li>}
+            {report.problems.length > 4 && <li className="text-[7.5pt] text-[#7d6c60]">ほか {report.problems.length - 4} 件（2枚目）</li>}
           </ul>
         </Card>
 
@@ -258,7 +260,7 @@ function SummaryPage(props: PageProps) {
                 {r.gaps.length > 0 && (
                   <span className="ml-auto font-bold">
                     事前に説明すべき点：大 <span className="text-[#b8321f]">{r.gaps.filter((g) => g.level === "大").length}</span> 件・中{" "}
-                    {r.gaps.filter((g) => g.level === "中").length} 件（2ページ目）
+                    {r.gaps.filter((g) => g.level === "中").length} 件（2枚目）
                   </span>
                 )}
               </div>
@@ -275,11 +277,11 @@ function SummaryPage(props: PageProps) {
 
         {/* 受け入れ前のチェックポイント */}
         <Card title="受け入れ前のチェックポイント" accent="#2f7d55">
-          {required.length === 0 ? (
+          {required.length === 0 && !r.gaps.some((g) => g.level === "大") ? (
             <p className="text-[#7d6c60]">受け入れ前に必ず片づけることはありません。</p>
           ) : (
             <ul className="space-y-[1.2mm]">
-              {required.slice(0, 5).map((a, i) => (
+              {required.slice(0, 4).map((a, i) => (
                 <li key={i} className="flex gap-[2mm]">
                   <span className="mt-[0.6mm] size-[3.2mm] shrink-0 rounded-[0.6mm] border-[0.4mm] border-[#2f7d55]" />
                   <span className="line-clamp-2 min-w-0">
@@ -288,7 +290,13 @@ function SummaryPage(props: PageProps) {
                   </span>
                 </li>
               ))}
-              {required.length > 5 && <li className="text-[7.5pt] text-[#7d6c60]">ほか {required.length - 5} 件（2ページ目）</li>}
+              {r.gaps.some((g) => g.level === "大") && (
+                <li className="flex gap-[2mm] font-bold text-[#b8321f]">
+                  <span className="mt-[0.6mm] size-[3.2mm] shrink-0 rounded-[0.6mm] border-[0.4mm] border-[#b8321f]" />
+                  事前にご家族に伝えるべき点「大」{r.gaps.filter((g) => g.level === "大").length}件を、入居前に説明する（2枚目）
+                </li>
+              )}
+              {required.length > 4 && <li className="text-[7.5pt] text-[#7d6c60]">ほか {required.length - 4} 件（2枚目）</li>}
             </ul>
           )}
           {r.documents.length > 0 && (
@@ -300,6 +308,107 @@ function SummaryPage(props: PageProps) {
         </Card>
       </div>
       <Footer page={1} />
+    </article>
+  );
+}
+
+// ---------- 2枚目: 確認と説明 ----------
+
+function DetailPage(props: PageProps) {
+  const r = props.record.result;
+  const report = buildReport(r);
+  const snapshot = r.snapshot;
+  // 1枚目に出しきれなかった「受け入れ前に必要」と、そのほかのやること（説明は「事前に伝えるべき点」に出す）
+  const required = report.actions.filter((a) => a.required && a.kind !== "next" && a.kind !== "explain");
+  const others = [...required.slice(4), ...report.actions.filter((a) => (!a.required || a.kind === "next") && a.kind !== "explain")];
+  return (
+    <article className={sheet}>
+      <Header {...props} sub="2　確認と説明" />
+      <div className="grid min-h-0 flex-1 grid-cols-3 gap-[4mm] px-[8mm] pt-[4mm]">
+        {/* 面談で確認すること */}
+        <Card title="面談でご家族に確認すること" accent={FAMILY}>
+          {snapshot?.checklist ? (
+            <>
+              <ol className="space-y-[1.2mm]">
+                {snapshot.checklist.slice(0, 10).map((c, i) => (
+                  <li key={i} className="flex gap-[2mm]">
+                    <span className="mt-[0.3mm] flex size-[4mm] shrink-0 items-center justify-center rounded-full text-[7pt] font-bold text-white" style={{ background: FAMILY }}>
+                      {i + 1}
+                    </span>
+                    <span className="line-clamp-3 min-w-0">{c}</span>
+                  </li>
+                ))}
+              </ol>
+              <p className="mt-[1.5mm] text-[7.5pt] text-[#7d6c60]">
+                {snapshot.interviewedAt ? `家族面談：${dateJa(snapshot.interviewedAt)} に記録` : "家族面談はまだ記録されていません"}
+              </p>
+            </>
+          ) : (
+            <p className="text-[#7d6c60]">この判定には記録がありません。もう一度判定すると表示されます。</p>
+          )}
+          {(r.wishes.length > 0 || props.record.pastExperienceSummary) && (
+            <div className="mt-auto border-t border-[#efe2d4] pt-[1.5mm] text-[8pt]">
+              <p className="mb-[0.5mm] font-bold text-[#6b5a4e]">ご家族の希望・記録</p>
+              <ul className="space-y-[0.4mm]">
+                {props.record.pastExperienceSummary && <li className="line-clamp-2">記述の要約：{props.record.pastExperienceSummary}</li>}
+                {r.wishes.slice(0, 4).map((w, i) => (
+                  <li key={i} className="line-clamp-1">
+                    ・{w}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </Card>
+
+        {/* 事前に伝えるべき点 */}
+        <Card title="事前にご家族に伝えるべき点" accent="#b8321f">
+          {r.gaps.length === 0 ? (
+            <p className="text-[#7d6c60]">{r.surveyAnswered ? "目立ったずれはありませんでした。" : "家族アンケートの回答がまだありません。回答が届いたら、もう一度判定してください。"}</p>
+          ) : (
+            <ul className="space-y-[1.4mm]">
+              {r.gaps.slice(0, 8).map((g, i) => (
+                <li key={i} className="flex gap-[2mm]">
+                  <Badge color={g.level === "大" ? "#b8321f" : g.level === "中" ? "#e08a43" : "#7d6c60"}>{g.level}</Badge>
+                  <span className="line-clamp-4 min-w-0">{g.explain}</span>
+                </li>
+              ))}
+              {r.gaps.length > 8 && <li className="text-[7.5pt] text-[#7d6c60]">ほか {r.gaps.length - 8} 件は画面のレポートで確認してください</li>}
+            </ul>
+          )}
+        </Card>
+
+
+        {/* 問題点（すべて）とそのほかのやること */}
+        <div className="flex min-h-0 flex-col gap-[4mm]">
+          <Card title="問題点（すべて）">
+            <ul className="space-y-[1.1mm]">
+              {report.problems.slice(0, 7).map((p, i) => (
+                <li key={i} className="flex gap-[2mm]">
+                  <Badge color={IMPACT_COLORS[p.impact]}>{IMPACT_LABEL[p.impact]}</Badge>
+                  <span className="line-clamp-2 min-w-0">{p.text}</span>
+                </li>
+              ))}
+              {report.problems.length === 0 && <li className="text-[#7d6c60]">大きな問題は見つかりませんでした。</li>}
+            </ul>
+          </Card>
+          <Card title="そのほかのやること" accent="#2f7d55" className="flex-1">
+            <ul className="space-y-[1mm]">
+              {others.slice(0, 7).map((a, i) => (
+                <li key={i} className="flex gap-[2mm]">
+                  <span className={`mt-[0.6mm] size-[3.2mm] shrink-0 rounded-[0.6mm] border-[0.4mm] ${a.required ? "border-[#b8321f]" : "border-[#2f7d55]"}`} />
+                  <span className="line-clamp-2 min-w-0">
+                    <b className="mr-[1mm] text-[7.5pt] text-[#2f7d55]">{ACTION_LABEL[a.kind]}</b>
+                    {a.text}
+                  </span>
+                </li>
+              ))}
+              {others.length === 0 && <li className="text-[#7d6c60]">ありません。</li>}
+            </ul>
+          </Card>
+        </div>
+      </div>
+      <Footer page={2} />
     </article>
   );
 }
@@ -400,96 +509,5 @@ function Badge({ color, children }: { color: string; children: React.ReactNode }
     <span className="h-fit shrink-0 rounded-full px-[1.6mm] text-[7pt] font-bold whitespace-nowrap text-white" style={{ background: color }}>
       {children}
     </span>
-  );
-}
-
-// ---------- 2ページ目: 詳しい内容 ----------
-
-function DetailPage(props: PageProps) {
-  const r = props.record.result;
-  const report = buildReport(r);
-  const kinds: ReportAction["kind"][] = ["resolve", "prepare", "explain", "relation", "document", "next"];
-  // 入居前に必須のものを先に、種類ごとに並べる
-  const actions = [...report.actions].sort((a, b) => Number(b.required) - Number(a.required) || kinds.indexOf(a.kind) - kinds.indexOf(b.kind));
-  const shownActions = actions.slice(0, 14);
-  return (
-    <article className={sheet}>
-      <Header {...props} sub="詳しい内容" />
-      <div className="grid min-h-0 flex-1 grid-cols-3 gap-[4mm] px-[8mm] pt-[4mm] text-[7.8pt] leading-[1.45]">
-        <div className="flex min-h-0 flex-col gap-[4mm]">
-          <Card title="問題点（すべて）">
-            <ul className="space-y-[1.2mm]">
-              {report.problems.slice(0, 8).map((p, i) => (
-                <li key={i} className="flex gap-[2mm]">
-                  <Badge color={IMPACT_COLORS[p.impact]}>{IMPACT_LABEL[p.impact]}</Badge>
-                  <span className="line-clamp-2 min-w-0">
-                    <span className="mr-[1mm] text-[6.8pt] text-[#7d6c60]">{CATEGORY_LABELS[p.category]}</span>
-                    {p.text}
-                  </span>
-                </li>
-              ))}
-              {report.problems.length === 0 && <li className="text-[#7d6c60]">大きな問題は見つかりませんでした。</li>}
-            </ul>
-          </Card>
-          {(r.wishes.length > 0 || props.record.pastExperienceSummary) && (
-            <Card title="ご家族の希望・記録" className="flex-1">
-              <ul className="space-y-[0.8mm]">
-                {props.record.pastExperienceSummary && (
-                  <li className="line-clamp-3">
-                    <b>ご家族の記述の要約：</b>
-                    {props.record.pastExperienceSummary}
-                  </li>
-                )}
-                {r.wishes.slice(0, 7).map((w, i) => (
-                  <li key={i} className="line-clamp-1">
-                    ・{w}
-                  </li>
-                ))}
-              </ul>
-            </Card>
-          )}
-        </div>
-        <Card title="ご家族の考えとのずれ（事前に説明すべき点）" accent={FAMILY}>
-          {r.gaps.length === 0 ? (
-            <p className="text-[#7d6c60]">{r.surveyAnswered ? "目立ったずれはありませんでした。" : "家族アンケートの回答がまだありません。"}</p>
-          ) : (
-            <ul className="space-y-[1.4mm]">
-              {r.gaps.slice(0, 9).map((g, i) => (
-                <li key={i} className="flex gap-[2mm]">
-                  <Badge color={g.level === "大" ? "#b8321f" : g.level === "中" ? "#e08a43" : "#7d6c60"}>{g.level}</Badge>
-                  <span className="line-clamp-3 min-w-0">{g.explain}</span>
-                </li>
-              ))}
-              {r.gaps.length > 9 && <li className="text-[#7d6c60]">ほか {r.gaps.length - 9} 件は画面のレポートで確認してください。</li>}
-            </ul>
-          )}
-        </Card>
-        <Card title="やること" accent="#2f7d55">
-          <p className="mb-[1.5mm] flex gap-[3mm] text-[6.8pt] text-[#7d6c60]">
-            <span className="inline-flex items-center gap-[1mm]">
-              <span className="size-[2.6mm] rounded-[0.5mm] border-[0.4mm] border-[#b8321f]" />
-              入居前に必ず
-            </span>
-            <span className="inline-flex items-center gap-[1mm]">
-              <span className="size-[2.6mm] rounded-[0.5mm] border-[0.4mm] border-[#2f7d55]" />
-              できれば
-            </span>
-          </p>
-          <ul className="space-y-[1.2mm]">
-            {shownActions.map((a, i) => (
-              <li key={i} className="flex gap-[2mm]">
-                <span className={`mt-[0.5mm] size-[3mm] shrink-0 rounded-[0.6mm] border-[0.4mm] ${a.required ? "border-[#b8321f]" : "border-[#2f7d55]"}`} />
-                <span className="line-clamp-2 min-w-0">
-                  <b className="mr-[1mm] text-[6.8pt] text-[#2f7d55]">{ACTION_LABEL[a.kind]}</b>
-                  {a.text}
-                </span>
-              </li>
-            ))}
-            {actions.length > shownActions.length && <li className="text-[#7d6c60]">ほか {actions.length - shownActions.length} 件は画面のレポートで確認してください。</li>}
-          </ul>
-        </Card>
-      </div>
-      <Footer page={2} />
-    </article>
   );
 }
