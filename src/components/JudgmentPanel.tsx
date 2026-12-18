@@ -6,6 +6,7 @@ import { SIGNAL_LABELS, type RelationRisk, type RelationSignal } from "@/lib/dom
 import { CATEGORY_LABELS, GRADE_MEANINGS, type Category, type GeneratedDocument, type Reason } from "@/lib/domain/types";
 import { GradeLantern, gradeColor } from "./GradeLantern";
 import { JudgmentPrintButton } from "./JudgmentPrint";
+import { SIGNAL_STYLE } from "./signalColors";
 import { Button, cx } from "./ui";
 
 const fmt = (iso: string) =>
@@ -105,8 +106,8 @@ export function JudgmentReport({ record, residentName }: { record: JudgmentRecor
           {r.relation && (
             <a href="#relation-risk" className="flex items-center gap-4 rounded-2xl bg-paper p-4 hover:bg-brand-tint">
               <span
-                className="inline-flex size-14 shrink-0 items-center justify-center rounded-full text-[20px] font-bold text-white"
-                style={{ background: SIGNAL_COLORS[r.relation.signal] }}
+                className="inline-flex size-14 shrink-0 items-center justify-center rounded-full border-[3px] text-[20px] font-bold"
+                style={{ background: SIGNAL_STYLE[r.relation.signal].bg, color: SIGNAL_STYLE[r.relation.signal].fg, borderColor: SIGNAL_STYLE[r.relation.signal].bar }}
               >
                 {r.relation.score}
               </span>
@@ -327,11 +328,6 @@ function DocumentDraft({ doc }: { doc: GeneratedDocument }) {
   );
 }
 
-const SIGNAL_COLORS: Record<RelationSignal, string> = {
-  safe: "var(--color-grade-a)",
-  caution: "var(--color-grade-c)",
-  danger: "var(--color-grade-e)",
-};
 const SIGNAL_DOT: Record<RelationSignal, string> = { safe: "🟢", caution: "🟡", danger: "🔴" };
 
 /** 判定2（カスハラ予測）を、判定1 と同じ大きさで出す */
@@ -346,15 +342,17 @@ function SignalBig({ risk }: { risk: RelationRisk }) {
       <p className="mb-2 text-[12px] font-bold text-ink-soft">判定2　カスハラ発生予測</p>
       <div className="flex items-center gap-5">
         <span
-          className="inline-flex size-24 shrink-0 flex-col items-center justify-center rounded-full text-white shadow-card"
-          style={{ background: SIGNAL_COLORS[risk.signal] }}
+          className="inline-flex size-24 shrink-0 flex-col items-center justify-center rounded-full border-4 shadow-card"
+          style={{ background: SIGNAL_STYLE[risk.signal].bg, color: SIGNAL_STYLE[risk.signal].fg, borderColor: SIGNAL_STYLE[risk.signal].bar }}
           aria-hidden
         >
           <span className="text-[34px] leading-none font-bold">{risk.score}</span>
-          <span className="mt-0.5 text-[11px] opacity-90">/ 100点</span>
+          <span className="mt-0.5 text-[11px] opacity-80">/ 100点</span>
         </span>
         <div>
-          <p className="text-[20px] leading-snug font-bold">{SIGNAL_LABELS[risk.signal]}</p>
+          <p className="text-[20px] leading-snug font-bold" style={{ color: SIGNAL_STYLE[risk.signal].fg }}>
+            {SIGNAL_LABELS[risk.signal]}
+          </p>
           <p className="text-[14px] text-ink-soft">{SIGNAL_MEANINGS[risk.signal]}</p>
         </div>
         <span className="sr-only">
@@ -378,7 +376,7 @@ function RelationDetail({ risk }: { risk: RelationRisk }) {
           </p>
         </div>
         <div className="relative h-3 overflow-hidden rounded-full bg-line" aria-hidden>
-          <span className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${risk.score}%`, background: SIGNAL_COLORS[risk.signal] }} />
+          <span className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${risk.score}%`, background: SIGNAL_STYLE[risk.signal].bar }} />
         </div>
         <p className="mt-1 flex justify-between text-[11px] text-mute">
           <span>🟢 安全（0〜29）</span>

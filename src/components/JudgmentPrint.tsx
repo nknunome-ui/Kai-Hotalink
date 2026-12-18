@@ -3,9 +3,10 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useAuth } from "@/lib/client/auth";
 import type { JudgmentRecord } from "@/lib/domain/records";
-import { SIGNAL_LABELS, type RelationSignal } from "@/lib/domain/relation";
+import { SIGNAL_LABELS } from "@/lib/domain/relation";
 import { buildReport, IMPACT_LABEL, type ReportAction } from "@/lib/domain/report";
 import { CATEGORY_LABELS, GRADE_MEANINGS, type Category, type Grade, type PerceptionRow, type ReasonImpact } from "@/lib/domain/types";
+import { SIGNAL_STYLE } from "./signalColors";
 import { Button } from "./ui";
 
 // 入居判定レポートの印刷・PDF（A4 横・2ページ）。
@@ -13,7 +14,7 @@ import { Button } from "./ui";
 // 2ページ目は詳しい内容（問題点・やること・ずれ・ご家族の希望）。
 
 const GRADE_COLORS: Record<Grade, string> = { A: "#2f7d55", B: "#5e8c1f", C: "#b07d06", D: "#c8452b", E: "#9b2f3f" };
-const SIGNAL_COLORS: Record<RelationSignal, string> = { safe: "#2f7d55", caution: "#b07d06", danger: "#9b2f3f" };
+
 const IMPACT_COLORS: Record<ReasonImpact, string> = { knockout: "#b8321f", review: "#b07d06", high: "#c2550f", medium: "#e08a43", condition: "#7d6c60" };
 const FAMILY = "#2f6fb5";
 const ACTUAL = "#c2550f";
@@ -209,11 +210,14 @@ function SummaryPage(props: PageProps) {
         </Card>
 
         {/* カスハラ予測 */}
-        <Card title="判定2　カスハラ発生予測" accent={rel ? SIGNAL_COLORS[rel.signal] : "#c2550f"}>
+        <Card title="判定2　カスハラ発生予測" accent={rel ? SIGNAL_STYLE[rel.signal].bar : "#c2550f"}>
           {rel ? (
             <>
               <div className="flex items-end gap-[3mm]">
-                <span className="rounded-full px-[3mm] py-[0.5mm] text-[10pt] font-bold text-white" style={{ background: SIGNAL_COLORS[rel.signal] }}>
+                <span
+                  className="rounded-full border-[0.5mm] px-[3mm] py-[0.3mm] text-[10pt] font-bold"
+                  style={{ background: SIGNAL_STYLE[rel.signal].bg, color: SIGNAL_STYLE[rel.signal].fg, borderColor: SIGNAL_STYLE[rel.signal].bar }}
+                >
                   {SIGNAL_LABELS[rel.signal]}
                 </span>
                 <span className="ml-auto">

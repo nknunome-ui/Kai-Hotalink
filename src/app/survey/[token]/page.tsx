@@ -100,7 +100,7 @@ function Survey() {
       <p className="mb-2 text-[16px] leading-relaxed text-ink-soft">
         ご本人の普段のご様子と、ご家族のお考え・ご希望をうかがい、事前のご説明や受け入れ準備に役立てるためのアンケートです。良い・悪いの正解はありませんので、率直なお気持ちをお聞かせください。
       </p>
-      <p className="mb-8 text-[14px] text-mute">所要時間は約7〜10分です。ご本人の状態は、おおよそで大丈夫です。</p>
+      <p className="mb-8 text-[14px] text-mute">所要時間は約30分です。途中で閉じると入力した内容は消えるので、時間のあるときにお答えください。ご本人の状態は、おおよそで大丈夫です。</p>
 
       <form onSubmit={submit} className="space-y-6">
         {data.questions.map((q, i) => (
