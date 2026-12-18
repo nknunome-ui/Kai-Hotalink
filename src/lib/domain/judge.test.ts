@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { judge, knockouts, categoryScores, filterGaps } from "./judge";
 import { defaultSettings, PRESETS, validateSettings } from "./presets";
 import { buildSurveyV1, surveyByIds, validateAnswers } from "./survey";
-import { emptyInterview } from "./interview";
+import { emptyInterview, interviewChecklist } from "./interview";
 import { emptyProfile, type ResidentProfile } from "./types";
 
 function profile(patch: (p: ResidentProfile) => void): ResidentProfile {
@@ -359,5 +359,14 @@ describe("2026年12月の変更: 暴言と暴力を分ける・認知・行動�
       p.cognition.wandering = true;
     });
     expect(judge({ residentName: "", profile: p, settings: settings(), answers: null }).riskScore).toBe(43);
+  });
+});
+
+describe("面談でご家族に確認すること（レポート用）", () => {
+  it("面談の画面と同じ確認事項を、判定の記録にも残す", () => {
+    const p = profile((p) => (p.physical.fallsLastYear = 2));
+    const r = judge({ residentName: "", profile: p, settings: settings(), answers: null, uncertain: ["服薬の詳細が不明"] });
+    expect(r.snapshot!.checklist).toEqual(interviewChecklist(p, ["服薬の詳細が不明"]));
+    expect(r.snapshot!.checklist).toContain("服薬の詳細が不明");
   });
 });

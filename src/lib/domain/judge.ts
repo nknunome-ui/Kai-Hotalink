@@ -3,7 +3,7 @@
 // 同じ入力なら必ず同じ結果になり、判定が低い原因を項目単位で示せる。
 // 家族の回答（期待値のずれ）は ABCDE に入れず、別枠で返す。
 
-import type { Interview } from "./interview";
+import { interviewChecklist, type Interview } from "./interview";
 import { relationRisk } from "./relation";
 import { DAILY_NURSING_CARE, hasNurseGapDays, MEDICAL_CARE, neededItems } from "./medical";
 import {
@@ -901,6 +901,8 @@ export interface JudgeInput {
   interview?: Interview | null;
   /** 自由記述の AI 解析の所見（スタッフが外したものを除く） */
   textFindings?: TextFinding[];
+  /** AI の読み取りで「面談で確認したい点」とされたこと（面談でご家族に確認することに入れる） */
+  uncertain?: string[];
 }
 
 /** 面談で確認した BPSD（周辺症状）を、資料から読み取った状態に重ねる（どちらかで「あり」なら「あり」） */
@@ -911,7 +913,7 @@ export function withInterview(p: ResidentProfile, interview: Interview | null | 
   return { ...p, cognition };
 }
 
-export function judge({ residentName, profile: raw, settings, answers, interview, textFindings }: JudgeInput): JudgmentResult {
+export function judge({ residentName, profile: raw, settings, answers, interview, textFindings, uncertain }: JudgeInput): JudgmentResult {
   const acc = settings.acceptance;
   const profile = withInterview(raw, interview);
   const checked = knockouts(profile, acc);
@@ -1026,6 +1028,11 @@ export function judge({ residentName, profile: raw, settings, answers, interview
     documents,
     surveyAnswered: answers !== null,
     relation: relationRisk({ interview, answers, profile, gaps: allGaps, contact: answers ? contactGaps(acc, answers) : undefined, textFindings }),
-    snapshot: judgmentSnapshot(profile, answers),
+    snapshot: {
+      ...judgmentSnapshot(profile, answers),
+      // 面談の画面と同じもの（資料の状態と AI の「確認したい点」から作る）を、判定の記録にも残す
+      checklist: interviewChecklist(raw, uncertain ?? []),
+      ...(interview?.recordedAt ? { interviewedAt: interview.recordedAt } : {}),
+    },
   };
 }

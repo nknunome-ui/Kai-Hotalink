@@ -276,6 +276,10 @@ export interface JudgmentSnapshot {
   facts: { label: string; value: string }[];
   /** ご家族の認識と資料の比較（0 が軽い。max が一番重い段階） */
   perception: PerceptionRow[];
+  /** 面談でご家族に確認すること（面談の画面に出ているものと同じ。以前の判定記録には無い） */
+  checklist?: string[];
+  /** 家族面談を記録した日時（記録がなければ無い） */
+  interviewedAt?: string;
 }
 
 export interface PerceptionRow {
