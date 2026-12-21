@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import { defaultSettings, sanitizeAcceptance, upgradeWeights } from "@/lib/domain/presets";
+import type { Outcome, PilotFacilityInput } from "@/lib/domain/pilot";
 import { normalizeEvidence, normalizeProfile } from "@/lib/domain/profile";
 import type {
   JudgmentRecord,
@@ -12,7 +13,7 @@ import type {
 } from "@/lib/domain/records";
 import type { SurveyAnswers } from "@/lib/domain/survey";
 import type { TextAnalysis } from "@/lib/domain/textRisk";
-import type { FacilitySettings, JudgmentResult } from "@/lib/domain/types";
+import { CARE_LEVEL_LABELS, type FacilitySettings, type JudgmentResult } from "@/lib/domain/types";
 import { bucket, db } from "./firebaseAdmin";
 import { HttpError, type Staff } from "./http";
 import { seal, unseal } from "./sealed";
@@ -55,11 +56,69 @@ function toResident(id: string, data: StoredResident): Resident {
     extraction,
     interview: rest.interview ?? null,
     textAnalysis: rest.textAnalysis ?? null,
+    outcome: rest.outcome ?? null,
     survey: publicSurvey,
   };
 }
 
 // ---------- 設定 ----------
+
+// ---------- パイロット施設（実証導入） ----------
+// 運営者が施設ごとに印を付ける。印のある施設だけ「その後の結果」を入力でき、運営者の分析に入る。
+
+export async function isPilot(fid: string): Promise<boolean> {
+  const snap = await facility(fid).get();
+  return (snap.data() as { pilot?: unknown } | undefined)?.pilot === true;
+}
+
+export async function setPilot(fid: string, pilot: boolean): Promise<void> {
+  const snap = await facility(fid).get();
+  if (!snap.exists) throw new HttpError(404, "施設が見つかりません");
+  await facility(fid).set({ pilot }, { merge: true });
+}
+
+/** その後の結果を保存する（判定の内容は変わらないので、更新日時は変えない） */
+export async function setOutcome(fid: string, rid: string, outcome: Outcome | null): Promise<Resident> {
+  await getStored(fid, rid);
+  await residents(fid).doc(rid).update({ outcome });
+  return getResident(fid, rid);
+}
+
+/** 運営者向けの分析の材料。名前・資料・自由記述は持ち出さない */
+export async function pilotData(): Promise<PilotFacilityInput[]> {
+  // 施設の数は多くないので、全部読んでから印のあるものに絞る
+  const snap = await db().collection("facilities").get();
+  const pilots = snap.docs.filter((d) => (d.data() as { pilot?: unknown }).pilot === true);
+  return Promise.all(
+    pilots.map(async (d) => {
+      const name = (d.data() as { settings?: { facilityName?: string } }).settings?.facilityName || d.id;
+      const rs = await residents(d.id).orderBy("updatedAt", "desc").limit(300).get();
+      const list = await Promise.all(
+        rs.docs.map(async (r) => {
+          const data = r.data() as StoredResident;
+          const profile = data.profile ? normalizeProfile(data.profile) : null;
+          let judgment: PilotFacilityInput["residents"][number]["judgment"] = null;
+          if (data.latestJudgment) {
+            const j = await residents(d.id).doc(r.id).collection("judgments").doc(data.latestJudgment.id).get();
+            if (j.exists) {
+              const rec = j.data() as JudgmentRecord;
+              judgment = { at: rec.createdAt, result: rec.result };
+            }
+          }
+          return {
+            age: profile?.age ?? null,
+            careLevel: profile ? CARE_LEVEL_LABELS[profile.careLevel] : null,
+            createdAt: data.createdAt,
+            surveyAnswered: Boolean(data.survey?.submittedAt),
+            judgment,
+            outcome: data.outcome ?? null,
+          };
+        }),
+      );
+      return { id: d.id, name, residents: list };
+    }),
+  );
+}
 
 // ---------- 施設のロゴ ----------
 // 家族アンケートの画面・印刷用の案内・QR コードの真ん中に出す。小さく縮めた画像（data URL）を施設の記録に持つ。

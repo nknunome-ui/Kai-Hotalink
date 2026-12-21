@@ -108,6 +108,8 @@ export interface FacilitySummary {
   name: string;
   createdAt: string | null;
   createdBy: string | null;
+  /** パイロット施設（実証導入）か */
+  pilot: boolean;
   /** 施設の管理者 */
   admins: { uid: string; email: string; disabled: boolean; lastSignInAt: string | null }[];
 }
@@ -131,12 +133,13 @@ export async function listFacilities(): Promise<FacilitySummary[]> {
   const snap = await db().collection("facilities").get();
   return snap.docs
     .map((d) => {
-      const data = d.data() as { settings?: { facilityName?: string }; createdAt?: string; createdBy?: string };
+      const data = d.data() as { settings?: { facilityName?: string }; createdAt?: string; createdBy?: string; pilot?: unknown };
       return {
         id: d.id,
         name: data.settings?.facilityName ?? "",
         createdAt: data.createdAt ?? null,
         createdBy: data.createdBy ?? null,
+        pilot: data.pilot === true,
         admins: (admins.get(d.id) ?? []).sort((x, y) => x.email.localeCompare(y.email)),
       };
     })

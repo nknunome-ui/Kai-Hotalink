@@ -80,6 +80,8 @@ const me = await import("./me/route");
 const staffInvite = await import("./staff/[uid]/invite/route");
 const adminInvite = await import("./operator/facilities/[id]/admins/[uid]/invite/route");
 const passwordReset = await import("./auth/password-reset/route");
+const analysis = await import("./operator/analysis/route");
+const outcomeRoute = await import("./residents/[id]/outcome/route");
 
 const req = (token: string | null, body?: unknown, method = body ? "POST" : "GET") =>
   new Request("http://localhost/api", {
@@ -279,5 +281,76 @@ describe("メールの送信（Resend）", () => {
     expect(sent[0].to).toEqual(["staff@a.jp"]);
     expect(sent[0].subject).toContain("パスワードの再設定");
     expect((await ask("not-an-email")).status).toBe(400);
+  });
+});
+
+describe("パイロット施設（実証導入）", () => {
+  const result = (grade: string, signal: string) => ({
+    grade,
+    riskScore: 40,
+    categoryScores: { medical: 0, physical: 0, cognition: 0 },
+    reasons: [{ category: "physical", impact: "high", text: "直近1年に3回以上転倒" }],
+    gaps: [],
+    wishes: [],
+    documents: [],
+    surveyAnswered: true,
+    relation: {
+      score: 50,
+      signal,
+      multiplier: 1,
+      missing: [],
+      actions: [],
+      factors: [
+        { source: "面談", text: "A-3 要求の水準：ケガの報告を毎回求める、特別扱いを求める", points: 20 },
+        { source: "自由記述", text: "以前のケアへの不満：「山田さんのせいで骨折した」（アンケート）", points: 10 },
+      ],
+    },
+  });
+  const seed = (fid: string, name: string, pilot: boolean) => {
+    state.mem.collection("facilities").doc(fid).setSync({ settings: { facilityName: name }, pilot });
+    const ref = state.mem.collection("facilities").doc(fid).collection("residents").doc("r1");
+    ref.setSync({
+      name: "山田 花子",
+      createdAt: "2026-12-01T00:00:00.000Z",
+      updatedAt: "2026-12-02T00:00:00.000Z",
+      profile: null,
+      survey: null,
+      latestJudgment: { id: "j1", grade: "B", riskScore: 40, at: "2026-12-02T00:00:00.000Z" },
+    });
+    ref.collection("judgments").doc("j1").setSync({ id: "j1", createdAt: "2026-12-02T00:00:00.000Z", result: result("B", "danger") });
+  };
+
+  it("運営者だけが印を付けられ、印のある施設だけが結果を入力でき、分析に入る（名前は出さない）", async () => {
+    seed("fa", "ひだまりの家", false);
+    seed("fb", "さくらの家", false);
+
+    expect((await facilityOne.PATCH(req("adminA", { pilot: true }, "PATCH"), params({ id: "fa" }))).status).toBe(403);
+    expect((await facilityOne.PATCH(req("op", { pilot: "yes" }, "PATCH"), params({ id: "fa" }))).status).toBe(400);
+    expect((await facilityOne.PATCH(req("op", { pilot: true }, "PATCH"), params({ id: "nope" }))).status).toBe(404);
+    expect((await facilityOne.PATCH(req("op", { pilot: true }, "PATCH"), params({ id: "fa" }))).status).toBe(200);
+    const list = (await json(await facilities.GET(req("op")))).body.facilities;
+    expect(list.find((f: { id: string }) => f.id === "fa").pilot).toBe(true);
+    expect(list.find((f: { id: string }) => f.id === "fb").pilot).toBe(false);
+    expect((await json(await me.GET(req("staffA")))).body.pilot).toBe(true);
+    expect((await json(await me.GET(req("staffB")))).body.pilot).toBe(false);
+
+    // 本契約の施設では入力できない
+    const body = { outcome: { decision: "accepted", trouble: "major", troubleKinds: ["family", "bogus"] } };
+    expect((await outcomeRoute.PUT(req("staffB", body, "PUT"), params({ id: "r1" }))).status).toBe(403);
+    expect((await outcomeRoute.PUT(req("staffA", { outcome: { decision: "maybe" } }, "PUT"), params({ id: "r1" }))).status).toBe(400);
+    const saved = await json(await outcomeRoute.PUT(req("staffA", body, "PUT"), params({ id: "r1" })));
+    expect(saved.body.resident.outcome).toMatchObject({ decision: "accepted", trouble: "major", troubleKinds: ["family"], updatedBy: "staff@a.jp" });
+
+    expect((await analysis.GET(req("adminA"))).status).toBe(403);
+    const a = await json(await analysis.GET(req("op")));
+    expect(a.body.facilities.map((f: { name: string }) => f.name)).toEqual(["ひだまりの家"]);
+    expect(a.body.total).toMatchObject({ residents: 1, judged: 1, withOutcome: 1 });
+    expect(a.body.gradeByDecision.B.accepted).toBe(1);
+    expect(a.body.signalByTrouble.danger.major).toBe(1);
+    expect(a.body.topRelationFactors.map((r: { text: string }) => r.text)).toEqual(
+      expect.arrayContaining(["A-3 要求の水準：ケガの報告を毎回求める", "A-3 要求の水準：特別扱いを求める", "自由記述：以前のケアへの不満"]),
+    );
+    // 入居者の名前や自由記述の引用は運営者に渡さない
+    expect(JSON.stringify(a.body)).not.toContain("山田");
   });
 });

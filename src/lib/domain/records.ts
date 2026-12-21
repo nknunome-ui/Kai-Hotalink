@@ -1,5 +1,6 @@
 // Firestore に保存するレコードの形（API のレスポンスとしてクライアントにも渡す）
 import type { Interview } from "./interview";
+import type { Outcome } from "./pilot";
 import type { RelationSignal } from "./relation";
 import type { SurveyAnswers } from "./survey";
 import type { TextAnalysis } from "./textRisk";
@@ -56,6 +57,8 @@ export interface Resident {
     /** 判定2 の信号（以前の判定には無い） */
     relationSignal?: RelationSignal;
   } | null;
+  /** その後の結果（パイロット施設だけが入力する。以前のデータには無い） */
+  outcome?: Outcome | null;
 }
 
 export interface JudgmentRecord {
