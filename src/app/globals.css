@@ -112,3 +112,29 @@ body {
     display: none !important;
   }
 }
+
+/*
+  ご家族向けアンケート（/survey）だけは、HotaLink らしさを出さない無地のデザインにする。
+  施設からのアンケートとして見えるよう、色はグレーと落ち着いた青、文字は普通のゴシック体。
+*/
+.survey-plain {
+  --color-paper: #f5f6f7;
+  --color-sheet: #ffffff;
+  --color-ink: #222222;
+  --color-ink-soft: #4a4f55;
+  --color-mute: #666b70;
+  --color-line: #d5d9dd;
+  --color-brand: #3d6ea8;
+  --color-brand-strong: #2f5d94;
+  --color-brand-deep: #244a78;
+  --color-brand-soft: #d5d9dd;
+  --color-brand-tint: #eef3f9;
+  --shadow-card: none;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic UI", "Meiryo", system-ui, sans-serif;
+  letter-spacing: 0;
+}
+.survey-plain :focus-visible {
+  outline-color: var(--color-brand-strong);
+}
