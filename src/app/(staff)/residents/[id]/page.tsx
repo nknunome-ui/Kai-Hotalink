@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { JudgmentReport, JudgmentSummary } from "@/components/JudgmentPanel";
 import { ProfileForm } from "@/components/ProfileForm";
 import { SurveySheetButton } from "@/components/SurveySheet";
+import { OutcomeCard } from "@/components/OutcomeCard";
 import { SurveyQr } from "@/components/SurveyQr";
 import { useFacilityLogo } from "@/lib/client/facilityLogo";
 import { Button, Check, Field, Input, Notice, Step, StepBadge, Textarea, cx } from "@/components/ui";
@@ -79,6 +80,7 @@ export default function ResidentPage() {
             <ProfileStep key={r.extraction?.at ?? "manual"} resident={r} progress={progress} onChange={load} />
             <InterviewStep key={r.interview?.recordedAt ?? "new"} resident={r} progress={progress} onChange={load} />
             <SurveyStep resident={r} questions={data.questions} progress={progress} onChange={load} />
+            {me.pilot && latest && <OutcomeCard key={r.outcome?.updatedAt ?? "new"} resident={r} onChange={load} />}
             {me.role === "admin" && <DeleteResident resident={r} />}
           </div>
           <JudgeStep resident={r} judgments={data.judgments} progress={progress} onChange={load} />

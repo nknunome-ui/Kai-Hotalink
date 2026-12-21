@@ -14,6 +14,8 @@ export interface Me {
   aiEnabled: boolean;
   /** 施設を追加できる運営者か */
   operator: boolean;
+  /** パイロット施設（実証導入）か。その後の結果を入力する欄を出す */
+  pilot?: boolean;
 }
 
 interface AuthState {

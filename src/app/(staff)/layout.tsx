@@ -37,12 +37,19 @@ function Shell({ children }: { children: ReactNode }) {
   }
 
   const nav = operator
-    ? [{ href: "/operator", label: "施設管理" }]
+    ? [
+        { href: "/operator", label: "施設管理" },
+        { href: "/operator/analysis", label: "パイロット分析" },
+      ]
     : [
         { href: "/residents", label: "入居者" },
         { href: "/settings", label: "受け入れ設定" },
         ...(me?.role === "admin" ? [{ href: "/staff", label: "スタッフ管理" }] : []),
       ];
+
+  // 「施設管理」（/operator）は、その下の「パイロット分析」を開いているときは光らせない
+  const active = (href: string) =>
+    href === "/operator" ? pathname === "/operator" : pathname === href || pathname.startsWith(href + "/");
 
   return (
     <div className="min-h-screen">
@@ -63,10 +70,10 @@ function Shell({ children }: { children: ReactNode }) {
               <Link
                 key={n.href}
                 href={n.href}
-                aria-current={pathname.startsWith(n.href) ? "page" : undefined}
+                aria-current={active(n.href) ? "page" : undefined}
                 className={cx(
                   "rounded-full px-4 py-1.5 text-[15px] font-bold",
-                  pathname.startsWith(n.href) ? "bg-brand-strong text-white" : "text-ink-soft hover:bg-brand-tint hover:text-brand-strong",
+                  active(n.href) ? "bg-brand-strong text-white" : "text-ink-soft hover:bg-brand-tint hover:text-brand-strong",
                 )}
               >
                 {n.label}

@@ -10,6 +10,7 @@ interface FacilitySummary {
   name: string;
   createdAt: string | null;
   createdBy: string | null;
+  pilot: boolean;
   admins: { uid: string; email: string; disabled: boolean; lastSignInAt: string | null }[];
 }
 
@@ -169,6 +170,18 @@ function FacilityRow({ f, onDone }: { f: FacilitySummary; onDone: (m: Msg) => vo
     }
   }
 
+  async function togglePilot(pilot: boolean) {
+    setBusy("pilot");
+    try {
+      await api(`/api/operator/facilities/${f.id}`, { method: "PATCH", body: JSON.stringify({ pilot }) });
+      onDone({ tone: "info", text: `「${f.name || f.id}」を${pilot ? "パイロット施設にしました" : "パイロット施設から外しました"}。` });
+    } catch (e) {
+      onDone({ tone: "alert", text: e instanceof Error ? e.message : "変更できませんでした" });
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function resend(admin: FacilitySummary["admins"][number]) {
     setBusy(admin.email);
     const target = { facilityId: f.id, uid: admin.uid, email: admin.email };
@@ -189,6 +202,17 @@ function FacilityRow({ f, onDone }: { f: FacilitySummary; onDone: (m: Msg) => vo
           {fmt(f.createdAt)} 追加・ID：{f.id}
         </span>
       </div>
+      <label className="mt-2 inline-flex cursor-pointer items-center gap-2 text-[14px]">
+        <input
+          type="checkbox"
+          className="size-4 accent-brand-strong"
+          checked={f.pilot}
+          disabled={busy === "pilot"}
+          onChange={(e) => togglePilot(e.target.checked)}
+        />
+        <span className="font-bold">パイロット施設（実証導入）</span>
+        <span className="text-[12px] text-mute">施設で「その後の結果」を入力でき、パイロット分析に入ります</span>
+      </label>
       <p className="mt-2 mb-1 text-[12px] font-bold text-ink-soft">管理者</p>
       {f.admins.length === 0 ? (
         <p className="text-[14px] text-alert">管理者がいません。下の「管理者を追加」から招待してください。</p>
