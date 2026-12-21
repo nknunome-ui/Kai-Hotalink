@@ -44,6 +44,7 @@ const settings = await import("./settings/route");
 const history = await import("./settings/history/route");
 const simulate = await import("./settings/simulate/route");
 const survey = await import("./survey/[token]/route");
+const logoRoute = await import("./settings/logo/route");
 const textFindings = await import("./residents/[id]/text-findings/route");
 const { defaultSettings } = await import("@/lib/domain/presets");
 
@@ -292,6 +293,23 @@ describe("入居判定の通しの流れ", () => {
     expect((await resident.GET(req("admin-a"), params({ id }))).status).toBe(404);
     expect([...state.mem.store.keys()].some((k) => k.includes(`/residents/${id}`))).toBe(false);
     expect((await survey.GET(req(null), params({ token }))).status).toBe(404);
+  });
+
+  it("施設のロゴ: 管理者だけが登録でき、ご家族のアンケート画面にも届く", async () => {
+    const png = "data:image/png;base64,iVBORw0KGgo=";
+    expect((await logoRoute.PUT(req("staff-a", { logo: png }, "PUT"))).status).toBe(403);
+    expect((await logoRoute.PUT(req("admin-a", { logo: "data:image/svg+xml;base64,PHN2Zz4=" }, "PUT"))).status).toBe(400);
+    expect((await logoRoute.PUT(req("admin-a", { logo: "data:image/png;base64," + "A".repeat(400_001) }, "PUT"))).status).toBe(400);
+    expect((await logoRoute.PUT(req("admin-a", { logo: png }, "PUT"))).status).toBe(200);
+    expect((await json(await logoRoute.GET(req("staff-a")))).body.logo).toBe(png);
+    expect((await json(await logoRoute.GET(req("staff-b")))).body.logo).toBeNull(); // 他施設には出ない
+
+    const id = await newResident("admin-a");
+    const token = (await json(await surveyLink.POST(req("admin-a", {}), params({ id })))).body.url.split("/survey/")[1];
+    expect((await json(await survey.GET(req(null), params({ token })))).body.facilityLogo).toBe(png);
+
+    expect((await logoRoute.PUT(req("admin-a", { logo: null }, "PUT"))).status).toBe(200);
+    expect((await json(await survey.GET(req(null), params({ token })))).body.facilityLogo).toBeNull();
   });
 
   it("発行し直すと古いURLは使えない・期限切れは 410", async () => {

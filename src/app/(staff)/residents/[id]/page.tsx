@@ -7,6 +7,7 @@ import { JudgmentReport, JudgmentSummary } from "@/components/JudgmentPanel";
 import { ProfileForm } from "@/components/ProfileForm";
 import { SurveySheetButton } from "@/components/SurveySheet";
 import { SurveyQr } from "@/components/SurveyQr";
+import { useFacilityLogo } from "@/lib/client/facilityLogo";
 import { Button, Check, Field, Input, Notice, Step, StepBadge, Textarea, cx } from "@/components/ui";
 import { useAuth } from "@/lib/client/auth";
 import { clientStorage, storageErrorMessage } from "@/lib/client/firebase";
@@ -660,6 +661,7 @@ function SurveyStep({
   onChange: () => void;
 }) {
   const { api } = useAuth();
+  const logo = useFacilityLogo();
   const [url, setUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -730,7 +732,7 @@ function SurveyStep({
             </Button>
           </div>
           <div className="mt-3 border-t border-brand-soft pt-3">
-            <SurveyQr url={url} />
+            <SurveyQr url={url} logo={logo} />
             <div className="mt-3">
               <SurveySheetButton url={url} residentName={resident.name} expiresAt={s?.expiresAt ?? null} />
             </div>

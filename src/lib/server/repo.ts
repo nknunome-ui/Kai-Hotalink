@@ -61,6 +61,24 @@ function toResident(id: string, data: StoredResident): Resident {
 
 // ---------- 設定 ----------
 
+// ---------- 施設のロゴ ----------
+// 家族アンケートの画面・印刷用の案内・QR コードの真ん中に出す。小さく縮めた画像（data URL）を施設の記録に持つ。
+
+const LOGO_PATTERN = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+const LOGO_MAX_CHARS = 400_000; // 約 300KB
+
+export async function getLogo(fid: string): Promise<string | null> {
+  const data = (await facility(fid).get()).data() as { logo?: unknown } | undefined;
+  return typeof data?.logo === "string" ? data.logo : null;
+}
+
+export async function setLogo(fid: string, logo: string | null): Promise<void> {
+  if (logo !== null && (!LOGO_PATTERN.test(logo) || logo.length > LOGO_MAX_CHARS)) {
+    throw new HttpError(400, "ロゴは PNG・JPEG・WebP の画像で、300KB 以下にしてください");
+  }
+  await facility(fid).set({ logo }, { merge: true });
+}
+
 export async function getSettings(fid: string): Promise<SettingsRecord> {
   const snap = await facility(fid).get();
   const data = snap.data();
