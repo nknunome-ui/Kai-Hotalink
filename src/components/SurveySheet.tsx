@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useAuth } from "@/lib/client/auth";
+import { useFacilityLogo } from "@/lib/client/facilityLogo";
 import { useQrDataUrl } from "./SurveyQr";
 import { Button, Field, Input } from "./ui";
 
@@ -12,6 +13,7 @@ const dateJa = (iso: string) => new Date(iso).toLocaleDateString("ja-JP", { year
 interface SheetInfo {
   url: string;
   qr: string;
+  logo: string | null;
   residentName: string;
   expiresAt: string | null;
   facilityName: string;
@@ -23,7 +25,8 @@ interface SheetInfo {
 /** 「案内を印刷・PDF保存」ボタンと、その画面 */
 export function SurveySheetButton({ url, residentName, expiresAt }: { url: string; residentName: string; expiresAt: string | null }) {
   const { me } = useAuth();
-  const qr = useQrDataUrl(url, 800);
+  const logo = useFacilityLogo();
+  const qr = useQrDataUrl(url, 800, logo);
   const [open, setOpen] = useState(false);
   const [person, setPerson] = useState("");
 
@@ -38,6 +41,7 @@ export function SurveySheetButton({ url, residentName, expiresAt }: { url: strin
   const info: SheetInfo = {
     url,
     qr,
+    logo,
     residentName,
     expiresAt,
     facilityName: me?.facilityName || "",
@@ -97,13 +101,19 @@ export function SurveySheetButton({ url, residentName, expiresAt }: { url: strin
   );
 }
 
-function Sheet({ url, qr, residentName, expiresAt, facilityName, desk, phone, person }: SheetInfo) {
+function Sheet({ url, qr, logo, residentName, expiresAt, facilityName, desk, phone, person }: SheetInfo) {
   const facility = facilityName || "当施設";
   return (
     <article className="flex min-h-[287mm] flex-col px-[20mm] pt-[16mm] pb-[12mm] text-[10.5pt] leading-[1.85] text-[#3b302a]">
       <header className="flex items-end justify-between gap-4">
-        {/* eslint-disable-next-line @next/next/no-img-element -- 印刷用。next/image の遅延読み込みで印刷に間に合わないことがあるため */}
-        <img src="/logo.png" alt="HotaLink" className="h-[13mm] w-auto" />
+        {/* 施設からのお便りとして渡すので、HotaLink ではなく施設のロゴ（なければ施設名）を出す */}
+        <div className="flex min-w-0 items-center gap-[3mm]">
+          {logo && (
+            // eslint-disable-next-line @next/next/no-img-element -- data URL の画像
+            <img src={logo} alt="" className="h-[13mm] w-auto max-w-[40mm] object-contain" />
+          )}
+          {facilityName && <p className="text-[13pt] font-bold tracking-wide">{facilityName}</p>}
+        </div>
         {residentName && <p className="text-[10pt] text-[#7a6a60]">{residentName} 様 ご家族様</p>}
       </header>
 

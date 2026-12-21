@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { GradeLantern } from "@/components/GradeLantern";
+import { LogoEditor } from "@/components/LogoEditor";
 import { Button, Field, Input, Notice, Segmented, Select, cx } from "@/components/ui";
 import { useAuth } from "@/lib/client/auth";
 import {
@@ -364,6 +365,9 @@ export default function SettingsPage() {
             <Field label="窓口の電話番号">
               <Input type="tel" value={s.contactPhone} maxLength={30} placeholder="例：03-1234-5678" onChange={(e) => setAll({ contactPhone: e.target.value })} />
             </Field>
+          </div>
+          <div className="border-t border-brand-soft pt-4">
+            <LogoEditor editable={isAdmin} />
           </div>
         </Card>
 

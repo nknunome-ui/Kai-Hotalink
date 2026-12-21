@@ -1,9 +1,9 @@
 import { pickAnswers, surveyByIds, validateAnswers, type SurveyAnswers } from "@/lib/domain/survey";
 import { handle, HttpError, readJson } from "@/lib/server/http";
-import { findSurvey, submitSurvey } from "@/lib/server/repo";
+import { findSurvey, getLogo, submitSurvey } from "@/lib/server/repo";
 
 // 家族向け（ログイン不要）。推測できないトークン付きURLと有効期限で守る。
-// 返すのは設問と施設名だけで、入居者の状態や判定結果は返さない。
+// 返すのは設問と施設名・施設のロゴだけで、入居者の状態や判定結果は返さない。
 
 export const GET = handle(async (_req: Request, ctx: RouteContext<"/api/survey/[token]">) => {
   const { token } = await ctx.params;
@@ -11,6 +11,7 @@ export const GET = handle(async (_req: Request, ctx: RouteContext<"/api/survey/[
   const survey = s.resident.survey!;
   return Response.json({
     facilityName: s.settings.facilityName || "施設",
+    facilityLogo: await getLogo(s.facilityId),
     residentName: s.resident.name,
     submitted: Boolean(survey.submittedAt),
     expiresAt: survey.expiresAt,

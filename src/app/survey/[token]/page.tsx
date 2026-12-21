@@ -5,6 +5,7 @@ import type { SurveyAnswers, SurveyQuestion } from "@/lib/domain/survey";
 
 interface SurveyData {
   facilityName: string;
+  facilityLogo: string | null;
   residentName: string;
   submitted: boolean;
   expiresAt: string;
@@ -38,11 +39,22 @@ function Survey() {
       .catch((e) => setLoadError(e.message));
   }, [token]);
 
+  // ご家族には施設からのアンケートとして見えるよう、タブの名前とアイコンも施設のものにする
+  useEffect(() => {
+    if (!data) return;
+    document.title = data.facilityName ? `${data.facilityName}　ご入居前のアンケート` : "ご入居前のアンケート";
+    document.querySelectorAll<HTMLLinkElement>('link[rel~="icon"], link[rel="apple-touch-icon"]').forEach((l) => l.remove());
+    const link = document.createElement("link");
+    link.rel = "icon";
+    link.href = data.facilityLogo ?? "data:,";
+    document.head.appendChild(link);
+  }, [data]);
+
   if (loadError) return <Frame><p className="text-[17px]">{loadError}</p></Frame>;
   if (!data) return <Frame><p className="text-[17px] text-mute">読み込み中…</p></Frame>;
   if (data.submitted || done) {
     return (
-      <Frame facility={data.facilityName}>
+      <Frame facility={data.facilityName} logo={data.facilityLogo}>
         <h1 className="mb-3 text-[24px] font-bold">ご回答ありがとうございました</h1>
         <p className="text-[17px] leading-relaxed">
           いただいた内容は、{data.facilityName}の担当者が拝見し、ご入居前のご説明やご相談に使わせていただきます。内容を変更したい場合は、施設にお問い合わせください。
@@ -95,7 +107,7 @@ function Survey() {
   }
 
   return (
-    <Frame facility={data.facilityName}>
+    <Frame facility={data.facilityName} logo={data.facilityLogo}>
       <h1 className="mb-3 text-[24px] font-bold leading-snug">{data.residentName} 様のご入居にあたってのアンケート</h1>
       <p className="mb-2 text-[16px] leading-relaxed text-ink-soft">
         ご本人の普段のご様子と、ご家族のお考え・ご希望をうかがい、事前のご説明や受け入れ準備に役立てるためのアンケートです。良い・悪いの正解はありませんので、率直なお気持ちをお聞かせください。
@@ -144,15 +156,20 @@ function Survey() {
   );
 }
 
-function Frame({ facility, children }: { facility?: string; children: React.ReactNode }) {
+function Frame({ facility, logo, children }: { facility?: string; logo?: string | null; children: React.ReactNode }) {
   return (
     <div className="min-h-screen">
       <header className="border-b-4 border-brand-soft bg-sheet px-4 py-3">
         <p className="mx-auto flex max-w-xl items-center gap-2 text-[16px] font-bold text-brand-strong">
-          <svg viewBox="0 0 32 32" className="size-6" aria-hidden>
-            <circle cx="16" cy="16" r="15" fill="var(--color-brand-soft)" />
-            <circle cx="16" cy="16" r="9" fill="var(--color-brand)" />
-          </svg>
+          {logo ? (
+            // eslint-disable-next-line @next/next/no-img-element -- 施設が登録したロゴ（data URL）
+            <img src={logo} alt="" className="h-9 w-auto max-w-24 object-contain" />
+          ) : (
+            <svg viewBox="0 0 32 32" className="size-6" aria-hidden>
+              <circle cx="16" cy="16" r="15" fill="var(--color-brand-soft)" />
+              <circle cx="16" cy="16" r="9" fill="var(--color-brand)" />
+            </svg>
+          )}
           {facility ?? ""}
         </p>
       </header>
