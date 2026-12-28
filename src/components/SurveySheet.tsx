@@ -26,7 +26,7 @@ interface SheetInfo {
 export function SurveySheetButton({ url, residentName, expiresAt }: { url: string; residentName: string; expiresAt: string | null }) {
   const { me } = useAuth();
   const logo = useFacilityLogo();
-  const qr = useQrDataUrl(url, 800, logo);
+  const qr = useQrDataUrl(url, 800);
   const [open, setOpen] = useState(false);
   const [person, setPerson] = useState("");
 
