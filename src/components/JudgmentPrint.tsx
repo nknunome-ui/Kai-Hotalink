@@ -1,4 +1,5 @@
 "use client";
+import { INSISTENCE_LABELS, insistenceText } from "@/lib/domain/insistence";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useAuth } from "@/lib/client/auth";
@@ -227,11 +228,26 @@ function SummaryPage(props: PageProps) {
                 </span>
               </div>
               <Gauge score={rel.score} />
+              {r.insistence && (
+                <p className="mt-[1.5mm] flex items-center gap-[2mm] rounded-[1.5mm] bg-[#fff7ef] px-[2mm] py-[0.8mm]">
+                  <span className="font-bold">こだわりの強さ</span>
+                  <span
+                    className="rounded-full px-[2.2mm] text-[9pt] font-bold"
+                    style={{
+                      background: SIGNAL_STYLE[r.insistence.level === "high" ? "danger" : r.insistence.level === "mid" ? "caution" : "safe"].bg,
+                      color: SIGNAL_STYLE[r.insistence.level === "high" ? "danger" : r.insistence.level === "mid" ? "caution" : "safe"].fg,
+                    }}
+                  >
+                    {INSISTENCE_LABELS[r.insistence.level]}
+                  </span>
+                  <span className="text-[7.5pt] text-[#6b5a4e]">{insistenceText(r.insistence)}</span>
+                </p>
+              )}
               <ul className="mt-[2mm] space-y-[1mm]">
                 {rel.factors
                   .filter((f) => f.points !== null && f.points !== 0)
                   .sort((a, b) => (b.points ?? 0) - (a.points ?? 0))
-                  .slice(0, 5)
+                  .slice(0, r.insistence ? 4 : 5)
                   .map((f, i) => (
                     <li key={i} className="flex items-start gap-[2mm]">
                       <span className="shrink-0 rounded-[1mm] bg-[#fff2e6] px-[1.2mm] text-[7pt] font-bold text-[#c2550f]">{f.source}</span>

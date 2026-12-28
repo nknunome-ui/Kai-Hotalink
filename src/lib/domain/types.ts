@@ -1,4 +1,5 @@
 // HotaLink のドメイン型。サーバー・クライアント両方から使う純粋な型定義。
+import type { Insistence, InsistenceWeight } from "./insistence";
 import {
   emptyNeeds,
   MEDICAL_IDS,
@@ -207,6 +208,8 @@ export interface FacilitySettings {
   weights: Weights;
   thresholds: Thresholds;
   gapSensitivity: GapSensitivity;
+  /** こだわりの強さを、カスハラ予測にどのくらい足すか（以前の設定には無い → 「少し足す」） */
+  insistenceWeight: InsistenceWeight;
 }
 
 export type Grade = "A" | "B" | "C" | "D" | "E";
@@ -268,6 +271,8 @@ export interface JudgmentResult {
   relation?: RelationRisk;
   /** 判定したときの状態のまとめ（レポートの印刷に使う。以前の判定記録には無い） */
   snapshot?: JudgmentSnapshot;
+  /** こだわりの強さ（以前の判定記録には無い。面談もアンケートもなければ null） */
+  insistence?: Insistence | null;
 }
 
 /** 判定したときの状態のまとめ */

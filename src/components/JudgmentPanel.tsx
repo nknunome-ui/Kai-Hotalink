@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { JudgmentRecord } from "@/lib/domain/records";
 import { buildReport, IMPACT_LABEL, type ReportAction } from "@/lib/domain/report";
+import { INSISTENCE_LABELS, insistenceText, type Insistence, type InsistenceLevel } from "@/lib/domain/insistence";
 import { SIGNAL_LABELS, type RelationRisk, type RelationSignal } from "@/lib/domain/relation";
 import { CATEGORY_LABELS, GRADE_MEANINGS, type Category, type GeneratedDocument, type Reason } from "@/lib/domain/types";
 import { GradeLantern, gradeColor } from "./GradeLantern";
@@ -26,6 +27,7 @@ export function JudgmentSummary({ record, fresh }: { record: JudgmentRecord; fre
         <p className="mt-3 text-[15px] leading-relaxed">{report.headline}</p>
       </div>
       {r.relation && <SignalBig risk={r.relation} />}
+      {r.insistence && <InsistenceChip insistence={r.insistence} />}
       <ul className="flex flex-wrap gap-2 text-[13px]">
         <li className="rounded-full bg-paper px-3 py-1">
           問題点 <b>{report.problems.length}</b>件
@@ -137,6 +139,7 @@ export function JudgmentReport({ record, residentName }: { record: JudgmentRecor
         {r.relation && (
           <Section n={2} title="カスハラ発生予測（判定2）" note="面談の記録・アンケートの回答・ご家族の認識と資料の差から計算した目安です。ご家族には表示しないでください。">
             <RelationDetail risk={r.relation} />
+            {r.insistence && <InsistenceDetail insistence={r.insistence} />}
           </Section>
         )}
 
@@ -359,6 +362,57 @@ function SignalBig({ risk }: { risk: RelationRisk }) {
           カスハラ予測 {SIGNAL_LABELS[risk.signal]}（{risk.score}点）
         </span>
       </div>
+    </div>
+  );
+}
+
+/** こだわりの強さの色（弱は落ち着いた色、強はカスハラ予測の「危険」と同じ系統） */
+const INSISTENCE_STYLE: Record<InsistenceLevel, { bg: string; fg: string }> = {
+  low: { bg: SIGNAL_STYLE.safe.bg, fg: SIGNAL_STYLE.safe.fg },
+  mid: { bg: SIGNAL_STYLE.caution.bg, fg: SIGNAL_STYLE.caution.fg },
+  high: { bg: SIGNAL_STYLE.danger.bg, fg: SIGNAL_STYLE.danger.fg },
+};
+
+function InsistenceChip({ insistence }: { insistence: Insistence }) {
+  const st = INSISTENCE_STYLE[insistence.level];
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-[13px]">
+      <span className="font-bold text-ink-soft">こだわりの強さ</span>
+      <span className="rounded-full px-3 py-0.5 text-[14px] font-bold" style={{ background: st.bg, color: st.fg }}>
+        {INSISTENCE_LABELS[insistence.level]}
+      </span>
+      <span className="text-mute">{insistenceText(insistence)}</span>
+    </div>
+  );
+}
+
+/** こだわりの強さの根拠。要望の一覧と、自由記入の量 */
+function InsistenceDetail({ insistence }: { insistence: Insistence }) {
+  const st = INSISTENCE_STYLE[insistence.level];
+  return (
+    <div className="mt-4 rounded-2xl border-2 border-line p-4">
+      <div className="mb-2 flex flex-wrap items-center gap-3">
+        <p className="text-[15px] font-bold">こだわりの強さ</p>
+        <span className="rounded-full px-3 py-0.5 text-[15px] font-bold" style={{ background: st.bg, color: st.fg }}>
+          {INSISTENCE_LABELS[insistence.level]}
+        </span>
+        <span className="text-[13px] text-ink-soft">{insistenceText(insistence)}</span>
+      </div>
+      {insistence.demands.length > 0 ? (
+        <ul className="mb-2 flex flex-wrap gap-1.5">
+          {insistence.demands.map((d) => (
+            <li key={d} className="rounded-full bg-paper px-2.5 py-0.5 text-[13px]">
+              {d}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="mb-2 text-[13px] text-ink-soft">目立った要望はありませんでした。</p>
+      )}
+      <p className="text-[12px] leading-relaxed text-mute">
+        要望1件につき1点（6点まで）と、自由記入の量（150文字以上で1点・400文字以上で2点・800文字以上で3点）の合計で、0〜1点が弱・2〜3点が中・4点以上が強です。
+        カスハラ予測にどのくらい足すかは、受け入れ設定で選べます。
+      </p>
     </div>
   );
 }

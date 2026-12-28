@@ -2,6 +2,7 @@
 // 面談でスタッフが記録したご家族の言動（A 項目）、アンケートの回答と自由記述、
 // ご家族の認識と資料のギャップから計算する。入居判定の A〜E とは別枠で出し、
 // 点数の内訳（どの記録から何点か）を必ず一緒に示す。
+import { INSISTENCE_LABELS, INSISTENCE_POINTS, insistenceText, type Insistence, type InsistenceWeight } from "./insistence";
 import { DEMAND_LEVELS, FAMILY_RELATIONS, LEAVE_REASONS, scoredTotal, type Interview, type ScoredOption } from "./interview";
 import type { SurveyAnswers } from "./survey";
 import { findingLabel, findingPoints, type TextFinding } from "./textRisk";
@@ -17,7 +18,7 @@ export const SIGNAL_LABELS: Record<RelationSignal, string> = {
 
 export interface RelationFactor {
   /** どの記録から来たか（面談・アンケート・ギャップ・組み合わせ・相談員の所感） */
-  source: "面談" | "アンケート" | "ギャップ" | "組み合わせ" | "所感" | "自由記述";
+  source: "面談" | "アンケート" | "ギャップ" | "組み合わせ" | "所感" | "自由記述" | "こだわり";
   text: string;
   /** 加点（マイナスは減点）。係数のときは null */
   points: number | null;
@@ -54,6 +55,8 @@ export function relationRisk({
   gaps,
   contact,
   textFindings,
+  insistence,
+  insistenceWeight,
 }: {
   interview: Interview | null | undefined;
   answers: SurveyAnswers | null;
@@ -64,6 +67,9 @@ export function relationRisk({
   contact?: { regular: number; adhoc: number };
   /** 自由記述の AI 解析の所見（スタッフが外したものを除く）。あれば、言葉のリストで拾う代わりにこちらを使う */
   textFindings?: TextFinding[];
+  /** こだわりの強さと、施設が選んだ足し方 */
+  insistence?: Insistence | null;
+  insistenceWeight?: InsistenceWeight;
 }): RelationRisk {
   const factors: RelationFactor[] = [];
   const missing: string[] = [];
@@ -174,6 +180,12 @@ export function relationRisk({
       const quotes = group.findings.map((f) => `「${f.quote}」（${f.source}）`).join("／");
       if (points > 0) add("自由記述", `${findingLabel(group.kind)}：${quotes}`, points);
     }
+  }
+
+  // ---- こだわりの強さ（施設が受け入れ設定で選んだ分だけ足す） ----
+  if (insistence) {
+    const p = INSISTENCE_POINTS[insistenceWeight ?? "none"][insistence.level];
+    if (p > 0) add("こだわり", `こだわりの強さ：${INSISTENCE_LABELS[insistence.level]}（${insistenceText(insistence)}）`, p);
   }
 
   let base = factors.reduce((s, f) => s + (f.points ?? 0), 0);

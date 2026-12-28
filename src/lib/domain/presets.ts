@@ -154,6 +154,7 @@ export function defaultSettings(facilityName = ""): FacilitySettings {
     weights: { ...p.weights },
     thresholds: { ...p.thresholds },
     gapSensitivity: "normal",
+    insistenceWeight: "low",
   };
 }
 
@@ -171,6 +172,7 @@ export function validateSettings(s: FacilitySettings): string | null {
   if (!(t.a <= t.b && t.b <= t.c)) return "境目は A ≦ B ≦ C の順にしてください";
   if (!["standard", "medical", "dementia"].includes(s.preset)) return "プリセットが正しくありません";
   if (!["low", "normal", "high"].includes(s.gapSensitivity)) return "ずれの表示感度が正しくありません";
+  if (!["none", "low", "high"].includes(s.insistenceWeight)) return "こだわりの強さの足し方が正しくありません";
   if (typeof s.facilityName !== "string" || s.facilityName.length > 100) return "施設名が正しくありません";
   if (String(s.contactDesk ?? "").length > 50 || String(s.contactPhone ?? "").length > 30) return "窓口の名前か電話番号が長すぎます";
   return null;
@@ -186,6 +188,7 @@ export function sanitizeSettings(s: FacilitySettings): FacilitySettings | null {
     contactPhone: String(s.contactPhone ?? "").slice(0, 30),
     preset: s.preset,
     gapSensitivity: s.gapSensitivity,
+    insistenceWeight: s.insistenceWeight ?? "low",
     weights: {
       medical: Number(s.weights?.medical),
       physical: Number(s.weights?.physical),

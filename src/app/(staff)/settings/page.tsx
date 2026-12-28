@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { GradeLantern } from "@/components/GradeLantern";
 import { LogoEditor } from "@/components/LogoEditor";
+import type { InsistenceWeight } from "@/lib/domain/insistence";
 import { Button, Field, Input, Notice, Segmented, Select, cx } from "@/components/ui";
 import { useAuth } from "@/lib/client/auth";
 import {
@@ -538,6 +539,21 @@ export default function SettingsPage() {
                   { value: "low", label: "大きなずれだけ" },
                   { value: "normal", label: "ふつう" },
                   { value: "high", label: "小さなずれも" },
+                ]}
+              />
+            </Row>
+            <Row
+              label="こだわりの強さをカスハラ予測に"
+              hint="要望の多さと自由記入の量から出す「こだわりの強さ（弱・中・強）」を、カスハラ予測の点数にどのくらい足すか。表示はどれを選んでも出ます。"
+            >
+              <Segmented<InsistenceWeight>
+                label="こだわりの強さをカスハラ予測に"
+                value={s.insistenceWeight ?? "low"}
+                onChange={(v) => setAll({ insistenceWeight: v })}
+                options={[
+                  { value: "none", label: "足さない" },
+                  { value: "low", label: "少し（中+5・強+10）" },
+                  { value: "high", label: "しっかり（中+10・強+20）" },
                 ]}
               />
             </Row>
