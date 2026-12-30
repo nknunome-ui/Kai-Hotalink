@@ -142,6 +142,7 @@ const ageBand = (age: number | null) => (age == null ? "—" : age >= 100 ? "100
 export function factorKeys(f: RelationFactor): string[] {
   if (f.source === "自由記述") return [`自由記述：${f.text.split("：")[0]}`];
   if (f.source === "ギャップ") return ["ご家族の認識と資料の差（係数を掛けた）"];
+  if (f.source === "こだわり") return [`こだわりの強さ：${f.text.replace(/^こだわりの強さ：/, "").split("（")[0]}`];
   if (f.source === "所感") return [(f.points ?? 0) > 0 ? "相談員の所感：要注意寄り" : "相談員の所感：安全寄り"];
   const m = /^(A-\d [^：]+)：(.+)$/.exec(f.text);
   if (m) return m[2].split("、").map((label) => `${m[1]}：${label}`);

@@ -3,6 +3,7 @@
 // 同じ入力なら必ず同じ結果になり、判定が低い原因を項目単位で示せる。
 // 家族の回答（期待値のずれ）は ABCDE に入れず、別枠で返す。
 
+import { insistence } from "./insistence";
 import { interviewChecklist, type Interview } from "./interview";
 import { relationRisk } from "./relation";
 import { DAILY_NURSING_CARE, hasNurseGapDays, MEDICAL_CARE, neededItems } from "./medical";
@@ -999,6 +1000,8 @@ export function judge({ residentName, profile: raw, settings, answers, interview
     }
   }
 
+  const insist = insistence(answers, interview);
+
   const documents: GeneratedDocument[] = [];
   if (grade !== "D" && grade !== "E") {
     const facility = settings.facilityName || "施設";
@@ -1027,7 +1030,17 @@ export function judge({ residentName, profile: raw, settings, answers, interview
     wishes,
     documents,
     surveyAnswered: answers !== null,
-    relation: relationRisk({ interview, answers, profile, gaps: allGaps, contact: answers ? contactGaps(acc, answers) : undefined, textFindings }),
+    insistence: insist,
+    relation: relationRisk({
+      interview,
+      answers,
+      profile,
+      gaps: allGaps,
+      contact: answers ? contactGaps(acc, answers) : undefined,
+      textFindings,
+      insistence: insist,
+      insistenceWeight: settings.insistenceWeight ?? "low",
+    }),
     snapshot: {
       ...judgmentSnapshot(profile, answers),
       // 面談の画面と同じもの（資料の状態と AI の「確認したい点」から作る）を、判定の記録にも残す
